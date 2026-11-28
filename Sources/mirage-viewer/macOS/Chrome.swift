@@ -128,6 +128,12 @@ final class NativeChromeController: NSObject, NSMenuDelegate {
         installedPid = pid
         let bar = NSMenu()
         if let appItem = localMainMenu.items.first, let appMenu = appItem.submenu?.copy() as? NSMenu {
+            // The way back and out, which the local bar has under View and Connection, while the remote app's menus
+            // take the bar's place.
+            let at = min(2, appMenu.items.count)
+            appMenu.insertItem(.separator(), at: at)
+            appMenu.insertItem(Self.sessionItem("Disconnect", #selector(AppDelegate.disconnectMenu(_:)), "d", [.command, .shift]), at: at)
+            appMenu.insertItem(Self.sessionItem("Unified Windows", #selector(AppDelegate.toggleUnified(_:)), "u", [.control, .option, .command]), at: at)
             let it = NSMenuItem(); it.submenu = appMenu; bar.addItem(it)
         }
         built = built.filter { $0.key.pid == pid }
@@ -142,6 +148,12 @@ final class NativeChromeController: NSObject, NSMenuDelegate {
         menuStrip?.orderOut(nil); menuStrip = nil
         if failed.contains(pid) { showMenuStrip(pid: pid) }
     }
+    static func sessionItem(_ title: String, _ action: Selector, _ key: String, _ mods: NSEvent.ModifierFlags) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.keyEquivalentModifierMask = mods
+        return i
+    }
+
     func uninstall() {
         guard installedPid != nil else { return }
         installedPid = nil
@@ -406,8 +418,9 @@ final class RemoteDock: NSPanel {
         shown = apps
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         // Smaller icons when they would not fit across the screen, as the Dock does.
-        let n = CGFloat(apps.filter { $0.divider != true }.count), dividers = CGFloat(apps.count) - n
-        let room = ((NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.width ?? 1440) - 40 - 2 * (Self.inset + 4) - Self.spacing * CGFloat(max(0, apps.count - 1)) - dividers
+        // Mirage's own button and its divider count too.
+        let n = CGFloat(apps.filter { $0.divider != true }.count) + 1, dividers = CGFloat(apps.count) + 2 - n
+        let room = ((NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.width ?? 1440) - 40 - 2 * (Self.inset + 4) - Self.spacing * CGFloat(apps.count + 1) - dividers
         let size = n > 0 ? max(20, min(Self.icon, (room / n).rounded(.down))) : Self.icon
         for (i, a) in apps.enumerated() {
             if a.divider == true {
@@ -426,12 +439,24 @@ final class RemoteDock: NSPanel {
             if a.isRunning {
                 b.wantsLayer = true
                 let dot = CALayer(); dot.backgroundColor = NSColor.labelColor.withAlphaComponent(0.7).cgColor
-                dot.frame = CGRect(x: size / 2 - 2, y: -5, width: 4, height: 4); dot.cornerRadius = 2
+                // Under the icon (a button's layer is flipped: y grows downward).
+                dot.frame = CGRect(x: size / 2 - 2, y: b.isFlipped ? size + 1 : -5, width: 4, height: 4); dot.cornerRadius = 2
                 b.layer?.addSublayer(dot); b.layer?.masksToBounds = false
             }
             if a.hidden { b.alphaValue = 0.55 }
             stack.addArrangedSubview(b)
         }
+        // Mirage itself, after a divider, as the Dock keeps the Trash apart: Unified Windows and Disconnect.
+        let line = NSBox(); line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        line.heightAnchor.constraint(equalToConstant: size - 8).isActive = true
+        stack.addArrangedSubview(line)
+        let m = NSButton(image: NSApp.applicationIconImage, target: self, action: #selector(sessionMenu(_:)))
+        m.isBordered = false; m.imageScaling = .scaleProportionallyUpOrDown; m.toolTip = "Mirage"
+        m.translatesAutoresizingMaskIntoConstraints = false
+        m.widthAnchor.constraint(equalToConstant: size).isActive = true
+        m.heightAnchor.constraint(equalToConstant: size).isActive = true
+        stack.addArrangedSubview(m)
         stack.layoutSubtreeIfNeeded()
         setContentSize(NSSize(width: max(80, stack.fittingSize.width), height: size + 2 * Self.inset))
         place()
@@ -442,6 +467,13 @@ final class RemoteDock: NSPanel {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let v = screen.visibleFrame
         setFrameOrigin(NSPoint(x: v.midX - frame.width / 2, y: v.minY + 8))
+    }
+
+    @objc private func sessionMenu(_ b: NSButton) {
+        let menu = NSMenu()
+        menu.addItem(NativeChromeController.sessionItem("Unified Windows", #selector(AppDelegate.toggleUnified(_:)), "u", [.control, .option, .command]))
+        menu.addItem(NativeChromeController.sessionItem("Disconnect", #selector(AppDelegate.disconnectMenu(_:)), "d", [.command, .shift]))
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b)
     }
 
     @objc private func click(_ b: NSButton) {
