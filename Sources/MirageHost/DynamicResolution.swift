@@ -116,7 +116,17 @@ final class DynamicResolution: @unchecked Sendable {
 
     // MARK: The display (on `queue`)
 
+    /// A first mirroring can fail (seen at the lock screen: it blocks 10 s, then reports failure) where the next works: a
+    /// new display is tried once more before the stream falls back to the real one.
     private func make(_ fit: ControlMessage.FitDisplay, width w: Int, height h: Int, scale: Int) -> CGDirectDisplayID? {
+        let fresh = helper == nil || displayID == 0
+        if let id = makeOnce(fit, width: w, height: h, scale: scale) { return id }
+        guard fresh else { return nil }
+        log("dynamic resolution: trying once more")
+        return makeOnce(fit, width: w, height: h, scale: scale)
+    }
+
+    private func makeOnce(_ fit: ControlMessage.FitDisplay, width w: Int, height h: Int, scale: Int) -> CGDirectDisplayID? {
         let releasing = lock.withLock { self.releasing }
         if fit == current, helper != nil, !releasing { return displayID }
         if releasing { remove() }   // let go of a moment ago: a fresh one, mirrored again

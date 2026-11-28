@@ -73,7 +73,11 @@ final class UnifiedController: NSObject, NSWindowDelegate {
         streamChecked = false
         session.unified = self
         session.setViewInterest(.init(unified: true, displayRects: [], hiddenLayers: []))
+        lastFit = nil
         requestPixelExactStream()
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, self.active, ViewerSettings.dynamicResolution { self.requestScreenFit() } }
+        }
         timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.sync() } }
         RunLoop.main.add(timer!, forMode: .common)
         cursorSink = model.$cursor.sink { [weak self] _ in DispatchQueue.main.async { self?.windows.values.forEach { $0.remoteView.cursorChanged() } } }
@@ -106,6 +110,7 @@ final class UnifiedController: NSObject, NSWindowDelegate {
         active = false
         session.unified = nil
         timer?.invalidate(); timer = nil; cursorSink = nil; shotTimer?.invalidate(); shotTimer = nil
+        if let o = screenObserver { NotificationCenter.default.removeObserver(o); screenObserver = nil }
         for w in windows.values { w.remoteView.detach(); w.orderOut(nil) }
         windows = [:]; minimizedHere = []
         session.setViewInterest(.init(unified: false))
@@ -115,7 +120,10 @@ final class UnifiedController: NSObject, NSWindowDelegate {
     /// Unified wants one host point per local point, pixel-exact: if the stream is far from that, ask for it (a size
     /// change, not a reconnect).
     private var streamChecked = false
+    private var screenObserver: NSObjectProtocol?
+    private var lastFit: ControlMessage.FitDisplay?
     private func requestPixelExactStream() {
+        if ViewerSettings.dynamicResolution, requestScreenFit() { streamChecked = true; return }
         guard let info = model.streamInfo else {
             // No stream yet (started in Unified mode): ask for this screen's pixels; the host fits its aspect, and the
             // first stream info refines it.
@@ -128,6 +136,27 @@ final class UnifiedController: NSObject, NSWindowDelegate {
             session.log("unified: requesting a \(w)x\(h) stream (one host point per local point)")
             session.requestStream(width: w, height: h)
         }
+    }
+
+    /// Dynamic Resolution: the host's display made this screen's size less the local Dock, so its windows open where
+    /// they fit here, and its own Dock's place (at the bottom of that display, where no window goes) is where the remote
+    /// dock sits. Its menu bar is under this one's (a notch makes this one taller). Again when the Dock or screen changes.
+    @discardableResult
+    private func requestScreenFit() -> Bool {
+        guard let screen = NSScreen.screens.first else { return false }
+        let scale = screen.backingScaleFactor
+        let localDock = screen.visibleFrame.minY - screen.frame.minY
+        let localBar = screen.frame.maxY - screen.visibleFrame.maxY
+        let hostBarPx = session.hostOrder().first { UnifiedLayout.menuBarLevels.contains($0.windowLevel) && $0.frame.y <= 0 }?.frame.height
+        let hostBar = hostBarPx.map { CGFloat($0) / scale } ?? 24
+        let w = Int(screen.frame.width), h = Int(screen.frame.height - localDock - max(0, localBar - hostBar))
+        guard w >= 320, h >= 200 else { return false }
+        let fit = ControlMessage.FitDisplay(width: w, height: h, scale: scale)
+        guard fit != lastFit else { return true }
+        lastFit = fit
+        session.log("unified: asking for a \(w)x\(h)-point display (this screen less its Dock)")
+        session.requestStream(width: Int(CGFloat(w) * scale), height: Int(CGFloat(h) * scale), fit: fit)
+        return true
     }
 
     private func updateGeometry() {
@@ -608,7 +637,12 @@ final class RemoteWindowView: NSView {
     @MainActor func cursorChanged() {
         guard pointerInside, let c = controller?.model.cursor else { return }
         let key = ObjectIdentifier(c.image)
-        if cursorCache?.key != key { cursorCache = (key, NSCursor(image: c.image, hotSpot: c.hotspot)) }
+        if cursorCache?.key != key {
+            // The host's image comes at its pixels (two per point on a Retina host): drawn at its size in points.
+            var img = c.image
+            if let cg = c.image.cgImage(forProposedRect: nil, context: nil, hints: nil) { img = NSImage(cgImage: cg, size: c.size) }
+            cursorCache = (key, NSCursor(image: img, hotSpot: c.hotspot))
+        }
         cursorCache?.cursor.set()
     }
 }

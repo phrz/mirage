@@ -65,7 +65,7 @@ final class NativeChromeController: NSObject, NSMenuDelegate {
         switch m {
         case .apps(let list):
             apps = list.apps
-            for a in apps where icons[a.bundleID] == nil { loadIcon(a.bundleID) }
+            for a in apps where a.divider != true && icons[a.bundleID] == nil { loadIcon(a.bundleID) }
             dock?.update(apps: dockShown, icons: icons)
         case .icon(let i):
             guard let img = NSImage(data: i.png) else { return }
@@ -300,6 +300,7 @@ final class NativeChromeController: NSObject, NSMenuDelegate {
     }
 
     func activate(_ app: ControlMessage.AppInfo) {
+        guard app.isRunning else { session.sendControl(.appCommand(.init(pid: 0, action: .open, path: app.path))); return }
         session.sendControl(.appCommand(.init(pid: app.pid, action: .activate)))
         unified?.bringToFront(pid: app.pid)
     }
@@ -355,14 +356,28 @@ final class StripPanel: NSPanel {
     }
 }
 
-/// The remote dock: the host's regular running apps, icons cached by bundle id, the active one marked; a click
-/// activates the app there and brings its windows up here. It sits above the local dock (inside the screen's visible
-/// frame), purple-outlined, and only while this app is active.
+/// The remote dock: the host's Dock as it shows (its apps in order, a dot under each open one, the divider before the
+/// recent ones), icons cached by bundle id; a click activates the app there and brings its windows up here, or opens a
+/// kept app that is not running. It sits where the host's Dock is, above the local dock, purple-outlined, and only while
+/// this app is active.
 final class RemoteDock: NSPanel {
     private weak var controller: NativeChromeController?
     private let stack = NSStackView()
     private var shown: [ControlMessage.AppInfo] = []
     private static let icon: CGFloat = 44
+    private static let spacing: CGFloat = 6, inset: CGFloat = 6, radius: CGFloat = 16
+    /// Its height at full size: the room Unified leaves for it at the bottom of the screen.
+    static var height: CGFloat { icon + 2 * inset }
+
+    private static func roundedMask(radius r: CGFloat) -> NSImage {
+        let side = 2 * r + 1
+        let img = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill(); NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill(); return true
+        }
+        img.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
+        img.resizingMode = .stretch
+        return img
+    }
 
     @MainActor init(controller: NativeChromeController) {
         self.controller = controller
@@ -372,10 +387,13 @@ final class RemoteDock: NSPanel {
         collectionBehavior = [.transient, .ignoresCycle, .canJoinAllSpaces]
         let fx = NSVisualEffectView()
         fx.material = .hudWindow; fx.blendingMode = .behindWindow; fx.state = .active
+        // A behind-window blur ignores the layer's corners: the mask keeps it inside the outline.
+        fx.maskImage = Self.roundedMask(radius: Self.radius)
         fx.wantsLayer = true
-        fx.layer?.cornerRadius = 16; fx.layer?.cornerCurve = .continuous; fx.layer?.masksToBounds = true
+        fx.layer?.cornerRadius = Self.radius; fx.layer?.cornerCurve = .continuous; fx.layer?.masksToBounds = true
         fx.layer?.borderColor = NSColor.systemPurple.withAlphaComponent(0.85).cgColor; fx.layer?.borderWidth = 1.5
-        stack.orientation = .horizontal; stack.spacing = 6; stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        stack.orientation = .horizontal; stack.spacing = Self.spacing; stack.alignment = .centerY
+        stack.edgeInsets = NSEdgeInsets(top: Self.inset, left: Self.inset + 4, bottom: Self.inset, right: Self.inset + 4)
         stack.translatesAutoresizingMaskIntoConstraints = false
         fx.addSubview(stack)
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: fx.leadingAnchor), stack.trailingAnchor.constraint(equalTo: fx.trailingAnchor),
@@ -387,24 +405,35 @@ final class RemoteDock: NSPanel {
     @MainActor func update(apps: [ControlMessage.AppInfo], icons: [String: NSImage]) {
         shown = apps
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        // Smaller icons when they would not fit across the screen, as the Dock does.
+        let n = CGFloat(apps.filter { $0.divider != true }.count), dividers = CGFloat(apps.count) - n
+        let room = ((NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.width ?? 1440) - 40 - 2 * (Self.inset + 4) - Self.spacing * CGFloat(max(0, apps.count - 1)) - dividers
+        let size = n > 0 ? max(20, min(Self.icon, (room / n).rounded(.down))) : Self.icon
         for (i, a) in apps.enumerated() {
+            if a.divider == true {
+                let line = NSBox(); line.boxType = .separator
+                line.translatesAutoresizingMaskIntoConstraints = false
+                line.heightAnchor.constraint(equalToConstant: size - 8).isActive = true
+                stack.addArrangedSubview(line)
+                continue
+            }
             let b = NSButton(image: icons[a.bundleID] ?? NSWorkspace.shared.icon(for: .application), target: self, action: #selector(click(_:)))
             b.isBordered = false; b.imageScaling = .scaleProportionallyUpOrDown; b.tag = i
             b.toolTip = a.name
             b.translatesAutoresizingMaskIntoConstraints = false
-            b.widthAnchor.constraint(equalToConstant: Self.icon).isActive = true
-            b.heightAnchor.constraint(equalToConstant: Self.icon).isActive = true
-            if a.active {
+            b.widthAnchor.constraint(equalToConstant: size).isActive = true
+            b.heightAnchor.constraint(equalToConstant: size).isActive = true
+            if a.isRunning {
                 b.wantsLayer = true
                 let dot = CALayer(); dot.backgroundColor = NSColor.labelColor.withAlphaComponent(0.7).cgColor
-                dot.frame = CGRect(x: Self.icon / 2 - 2, y: -5, width: 4, height: 4); dot.cornerRadius = 2
+                dot.frame = CGRect(x: size / 2 - 2, y: -5, width: 4, height: 4); dot.cornerRadius = 2
                 b.layer?.addSublayer(dot); b.layer?.masksToBounds = false
             }
             if a.hidden { b.alphaValue = 0.55 }
             stack.addArrangedSubview(b)
         }
-        let w = CGFloat(apps.count) * (Self.icon + 6) + 14
-        setContentSize(NSSize(width: max(80, w), height: Self.icon + 14))
+        stack.layoutSubtreeIfNeeded()
+        setContentSize(NSSize(width: max(80, stack.fittingSize.width), height: size + 2 * Self.inset))
         place()
     }
 

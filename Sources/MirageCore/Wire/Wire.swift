@@ -811,7 +811,17 @@ public enum ControlMessage: Codable, Equatable {
         public var name: String
         public var active: Bool
         public var hidden: Bool
-        public init(pid: Int32, bundleID: String, name: String, active: Bool, hidden: Bool) { self.pid = pid; self.bundleID = bundleID; self.name = name; self.active = active; self.hidden = hidden }
+        /// From the host's Dock, in its order: false for a kept app that is not open (pid 0), nil (older hosts) for open.
+        public var running: Bool?
+        /// The Dock's divider between kept and recent apps (nothing else set).
+        public var divider: Bool?
+        /// The app's bundle on the host, to open one that is not running.
+        public var path: String?
+        public init(pid: Int32, bundleID: String, name: String, active: Bool, hidden: Bool, running: Bool? = nil, divider: Bool? = nil, path: String? = nil) {
+            self.pid = pid; self.bundleID = bundleID; self.name = name; self.active = active; self.hidden = hidden
+            self.running = running; self.divider = divider; self.path = path
+        }
+        public var isRunning: Bool { running ?? true }
     }
     public struct AppList: Codable, Equatable {
         public var apps: [AppInfo]
@@ -828,10 +838,12 @@ public enum ControlMessage: Codable, Equatable {
         public init(bundleID: String, png: Data) { self.bundleID = bundleID; self.png = png }
     }
     public struct AppCommand: Codable, Equatable {
-        public enum Action: String, Codable { case activate, hide }
+        public enum Action: String, Codable { case activate, hide, open }
         public var pid: Int32
         public var action: Action
-        public init(pid: Int32, action: Action) { self.pid = pid; self.action = action }
+        /// `open`: the app bundle on the host (one from its Dock that is not running).
+        public var path: String?
+        public init(pid: Int32, action: Action, path: String? = nil) { self.pid = pid; self.action = action; self.path = path }
     }
     public struct TileAuditMessage: Codable, Equatable {
         public var layer: UInt32

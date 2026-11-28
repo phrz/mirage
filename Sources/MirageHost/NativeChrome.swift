@@ -4,7 +4,7 @@ import ApplicationServices
 import MirageCore
 
 /// Native chrome on the host side (DESIGN §3.8): an app's menus read through Accessibility (the menu bar's titles,
-/// then one menu's items at a time, on request), menu items pressed with AXPress, the regular running apps as a list
+/// then one menu's items at a time, on request), menu items pressed with AXPress, the Dock's apps in its order as a list
 /// (on change), their icons as 128-px PNGs, and app activation for the remote dock. Accessibility calls are IPC to
 /// the app and may block for a while on a busy one, so everything runs on one serial queue of its own.
 final class NativeChrome {
@@ -36,7 +36,8 @@ final class NativeChrome {
         scheduleApps(force: true)
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 0.5, repeating: 3)
-        t.setEventHandler { [weak self] in self?.publishStatusItems() }
+        // The Dock too: an app kept in it or taken out sends no notification.
+        t.setEventHandler { [weak self] in self?.publishStatusItems(); self?.publishApps(force: false) }
         t.resume(); statusTimer = t
     }
     func stop() {
@@ -84,7 +85,8 @@ final class NativeChrome {
         queue.asyncAfter(deadline: .now() + .milliseconds(force ? 0 : 150), execute: w)
     }
     private func publishApps(force: Bool) {
-        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }.map {
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
+        let apps = dockItems(running) ?? running.map {
             ControlMessage.AppInfo(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier ?? "pid.\($0.processIdentifier)", name: $0.localizedName ?? "?", active: $0.isActive, hidden: $0.isHidden)
         }
         guard force || apps != lastApps else { return }
@@ -92,10 +94,50 @@ final class NativeChrome {
         send(.apps(.init(apps: apps)))
     }
 
+    /// The host's Dock as it shows: its apps in order (kept ones that are not open too), the divider before the recent
+    /// ones, read from the Dock's Accessibility list. Folders, the Trash and minimized windows are left out. Nil when the
+    /// Dock cannot be read (no Accessibility), and the running apps are sent instead.
+    private func dockItems(_ running: [NSRunningApplication]) -> [ControlMessage.AppInfo]? {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
+        let root = AXUIElementCreateApplication(dock.processIdentifier)
+        guard let list = children(root).first(where: { string($0, kAXRoleAttribute) == "AXList" }) else { return nil }
+        var out: [ControlMessage.AppInfo] = []
+        var listed = Set<Int32>()
+        for item in children(list) {
+            switch string(item, kAXSubroleAttribute) {
+            case "AXSeparatorDockItem":
+                if !out.isEmpty, out.last?.divider != true { out.append(.init(pid: 0, bundleID: "", name: "", active: false, hidden: false, divider: true)) }
+            case "AXApplicationDockItem":
+                var urlRef: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(item, kAXURLAttribute as CFString, &urlRef) == .success, let url = urlRef as? URL else { continue }
+                let title = string(item, kAXTitleAttribute) ?? url.deletingPathExtension().lastPathComponent
+                let bundle = Bundle(url: url)?.bundleIdentifier
+                let app = running.first { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL } ?? bundle.flatMap { b in running.first { $0.bundleIdentifier == b } }
+                if let app {
+                    listed.insert(app.processIdentifier)
+                    out.append(.init(pid: app.processIdentifier, bundleID: app.bundleIdentifier ?? bundle ?? "pid.\(app.processIdentifier)", name: app.localizedName ?? title,
+                                     active: app.isActive, hidden: app.isHidden, running: true, path: url.path))
+                } else {
+                    out.append(.init(pid: 0, bundleID: bundle ?? url.path, name: title, active: false, hidden: false, running: false, path: url.path))
+                }
+            default: continue
+            }
+        }
+        guard !out.isEmpty else { return nil }
+        if out.last?.divider == true { out.removeLast() }
+        // Open apps the Dock does not show (it lists every regular app, so this is rare): after the rest.
+        for app in running where !listed.contains(app.processIdentifier) {
+            out.append(.init(pid: app.processIdentifier, bundleID: app.bundleIdentifier ?? "pid.\(app.processIdentifier)", name: app.localizedName ?? "?",
+                             active: app.isActive, hidden: app.isHidden, running: true, path: app.bundleURL?.path))
+        }
+        return out
+    }
+
     func icon(_ r: ControlMessage.IconRequest) {
         queue.async { [self] in
-            guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == r.bundleID }),
-                  let url = app.bundleURL else { return }
+            let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == r.bundleID })?.bundleURL
+            let kept = r.bundleID.hasPrefix("/") ? URL(fileURLWithPath: r.bundleID) : NSWorkspace.shared.urlForApplication(withBundleIdentifier: r.bundleID)
+            guard let url = running ?? kept else { return }
             let img = NSWorkspace.shared.icon(forFile: url.path)
             guard let png = Self.png(img, size: 128) else { return }
             send(.icon(.init(bundleID: r.bundleID, png: png)))
@@ -114,10 +156,17 @@ final class NativeChrome {
         if locked { return }
         if let sink { sink(.appCommand(c)); return }
         queue.async {
+            if c.action == .open {
+                // Only an app bundle (as the Dock lists them), opened as the Dock would.
+                guard let path = c.path, path.hasSuffix(".app"), FileManager.default.fileExists(atPath: path) else { return }
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init())
+                return
+            }
             guard let app = NSRunningApplication(processIdentifier: c.pid) else { return }
             switch c.action {
             case .activate: if app.isHidden { app.unhide() }; app.activate()
             case .hide: app.hide()
+            case .open: break
             }
         }
     }
