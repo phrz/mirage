@@ -45,6 +45,8 @@ final class VirtualScreen: @unchecked Sendable {
     private var owner: ObjectIdentifier?
     private var wanted: ControlMessage.FitDisplay?
     private var lastFailure: (reason: String, at: Date)?
+    /// GNOME's settings turned it off for `wanted`: none again until the window asks for another size.
+    private var turnedOff = false
     private let queue = DispatchQueue(label: "mirage-virtual-display")
     private var watching = false
 
@@ -95,11 +97,13 @@ final class VirtualScreen: @unchecked Sendable {
     private func apply(_ fit: ControlMessage.FitDisplay?, owner id: ObjectIdentifier) {
         if let o = owner, o != id { return }   // another viewer's window sets the size
         guard let fit else {
-            wanted = nil; owner = nil; lastFailure = nil
+            wanted = nil; owner = nil; lastFailure = nil; turnedOff = false
             teardown()
             DisplayFitter.shared.apply(nil, ownerID: id)
             return
         }
+        if turnedOff, fit == wanted { return }
+        turnedOff = false
         owner = id
         wanted = fit
         show(fit, ownerID: id)
@@ -195,9 +199,14 @@ final class VirtualScreen: @unchecked Sendable {
             while true {
                 Thread.sleep(forTimeInterval: 2)
                 queue.sync {
-                    guard let fit = wanted, let id = owner else { return }
+                    guard let fit = wanted, let id = owner, !turnedOff else { return }
                     lock.lock(); let v = current; lock.unlock()
-                    if let v, md_picture_ended(md_virtual_picture(v)) != 0 {
+                    if let v, md_virtual_off(v) != 0 {
+                        // The person chose another layout: it stays, as does the monitor's mode.
+                        log("display: the virtual monitor was turned off in GNOME's settings")
+                        turnedOff = true
+                        teardown()
+                    } else if let v, md_picture_ended(md_virtual_picture(v)) != 0 {
                         log("display: GNOME ended the virtual monitor")
                         teardown()
                         DisplayFitter.shared.apply(fit, ownerID: id)

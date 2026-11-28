@@ -35,6 +35,7 @@ static void on_param_changed(void *data, uint32_t id, const struct spa_pod *para
             SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Cursor),
             SPA_PARAM_META_size, SPA_POD_CHOICE_RANGE_Int(CURSOR_META_SIZE(384, 384), CURSOR_META_SIZE(1, 1), CURSOR_META_SIZE(384, 384)));
     pw_stream_update_params(c->stream, params, n);
+    if (c->pause_on_format) pw_stream_set_active(c->stream, false);
 }
 
 /// The pointer a buffer carries. A buffer without an image keeps the last one.
@@ -177,6 +178,7 @@ void md_cast_resize(md_cast *c, int width, int height) {
     uint8_t buf[1024];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buf, sizeof buf);
     const struct spa_pod *params[1] = { enum_format(&b, width, height) };
+    if (c->pause_on_format) pw_stream_set_active(c->stream, true);
     pw_stream_update_params(c->stream, params, 1);
     pw_thread_loop_unlock(c->loop);
 }

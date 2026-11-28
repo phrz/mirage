@@ -17,6 +17,8 @@ typedef struct md_cast {
     md_picture *pic;
     /// Asks for the pointer as metadata (into the picture's cursor) instead of drawn in.
     int cursor_meta;
+    /// Pauses once the format is agreed, and runs only while another is (a virtual monitor takes its size from it).
+    int pause_on_format;
     /// Called (on PipeWire's thread) when the stream fails or disconnects.
     void (*on_end)(void *data);
     void *end_data;

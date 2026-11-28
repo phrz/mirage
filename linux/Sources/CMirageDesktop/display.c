@@ -247,7 +247,8 @@ static int saved_has(const char *saved, const char *connector) {
     return strstr(saved, needle) != NULL;
 }
 
-int md_display_only_new(const char *saved, int width, int height, double scale, double *applied, char *err, size_t err_len) {
+int md_display_only_new(const char *saved, int width, int height, double scale, double *applied, char *connector_out,
+                        size_t connector_len, char *err, size_t err_len) {
     GDBusConnection *bus = session_bus(err, err_len);
     if (!bus) return -1;
     GVariant *st = call(bus, "GetCurrentState", NULL, "(ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssss)a{sv})a{sv})", err, err_len);
@@ -303,6 +304,7 @@ int md_display_only_new(const char *saved, int width, int height, double scale, 
     g_variant_unref(monitors); g_variant_unref(logical); g_variant_unref(props); g_variant_unref(st);
     if (!connector[0]) { g_object_unref(bus); return 1; }
     if (applied) *applied = best;
+    if (connector_out) snprintf(connector_out, connector_len, "%s", connector);
     if (!others_on && fabs(now_scale - best) < 1e-3) { g_object_unref(bus); return 0; }
     lm_conf only = { .x = 0, .y = 0, .scale = best, .transform = 0, .primary = TRUE, .count = 1 };
     snprintf(only.connector[0], sizeof only.connector[0], "%s", connector);
@@ -310,4 +312,28 @@ int md_display_only_new(const char *saved, int width, int height, double scale, 
     int rc = apply(bus, serial, &only, 1, err, err_len);
     g_object_unref(bus);
     return rc;
+}
+
+int md_display_on(const char *connector) {
+    char err[256];
+    GDBusConnection *bus = session_bus(err, sizeof err);
+    if (!bus) return -1;
+    GVariant *st = call(bus, "GetCurrentState", NULL, "(ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssss)a{sv})a{sv})", err, sizeof err);
+    g_object_unref(bus);
+    if (!st) return -1;
+    GVariant *logical = g_variant_get_child_value(st, 2);
+    int on = 0;
+    GVariantIter li;
+    g_variant_iter_init(&li, logical);
+    gint32 x, y; double lscale; guint32 transform; gboolean primary; GVariant *specs, *lprops;
+    while (g_variant_iter_next(&li, "(iidub@a(ssss)@a{sv})", &x, &y, &lscale, &transform, &primary, &specs, &lprops)) {
+        for (gsize k = 0; k < g_variant_n_children(specs); k++) {
+            const char *c;
+            g_variant_get_child(specs, k, "(&s&s&s&s)", &c, NULL, NULL, NULL);
+            if (strcmp(c, connector) == 0) on = 1;
+        }
+        g_variant_unref(specs); g_variant_unref(lprops);
+    }
+    g_variant_unref(logical); g_variant_unref(st);
+    return on;
 }

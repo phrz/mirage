@@ -63,14 +63,19 @@ int md_display_restore(const char *saved, char *err, size_t err_len);
 /// The layout now, as `md_display_fit` saves it. 0 on success.
 int md_display_save(char *saved, size_t saved_len, char *err, size_t err_len);
 /// Makes the monitor showing a `width`x`height` mode that is not in `saved` the only one on, and the primary, at `scale` or
-/// the largest scale below it that the mode supports (into `applied`). 0 on success, 1 while there is no such monitor yet.
-int md_display_only_new(const char *saved, int width, int height, double scale, double *applied, char *err, size_t err_len);
+/// the largest scale below it that the mode supports (into `applied`), and its connector into `connector`. 0 on success, 1
+/// while there is no such monitor yet.
+int md_display_only_new(const char *saved, int width, int height, double scale, double *applied, char *connector,
+                        size_t connector_len, char *err, size_t err_len);
+/// Whether `connector` is on (in the layout): 1, 0, or -1 when GNOME does not say.
+int md_display_on(const char *connector);
 
 // MARK: GNOME's virtual monitor (Dynamic Resolution for a signed-in desktop)
 
-/// The helper's side, run as the desktop's user (`mirage-host virtual-display`): makes a Mutter remote-desktop session with
-/// a virtual monitor, sends its PipeWire node and connection over `fd` (a Unix socket to the host), then serves the host's
-/// commands until it says quit or closes its end. The layout before goes back afterwards. Returns the exit status.
+/// The helper's side, run as the desktop's user (`mirage-host virtual-display`): makes a Mutter virtual monitor, sends PipeWire
+/// casts of it over `fd` (a Unix socket to the host), then serves the host's commands until it says quit or closes its
+/// end. The layout before goes back afterwards, unless GNOME's settings turned the monitor off. Returns the
+/// exit status.
 int md_virtual_helper(int fd, int cursor_metadata);
 /// The host's side: takes `fd` (the helper's socket; closed by md_virtual_stop, or on failure), captures the virtual
 /// monitor at `width`x`height` pixels and makes it the only monitor, at `scale` when Mutter allows it. NULL on failure.
@@ -80,6 +85,8 @@ int md_virtual_resize(md_virtual *v, int width, int height, double scale, char *
 /// Its size in logical pixels and its scale, as GNOME took them.
 void md_virtual_geometry(md_virtual *v, int *logical_width, int *logical_height, double *scale);
 md_picture *md_virtual_picture(md_virtual *v);
+/// Whether it ended because GNOME's display settings turned the monitor off (the person chose another layout).
+int md_virtual_off(md_virtual *v);
 /// Ends it: the helper quits (the monitor goes, the layout comes back) and the picture ends. Its picture stays readable
 /// until md_virtual_free.
 void md_virtual_stop(md_virtual *v);
