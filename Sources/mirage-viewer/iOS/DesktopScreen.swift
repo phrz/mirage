@@ -183,7 +183,7 @@ struct DesktopScreen: View {
                     if c != barCorner { Button("Move to \(c.title)") { withAnimation { barCorner = c } } }
                 }
             }
-            .padding(.top, (landscape ? 8 : 4) + (unifiedOn ? UnifiedArea.stripHeight : 0))
+            .padding(.top, (landscape ? 8 : 4) + (unifiedOn ? UnifiedArea.stripHeight + MenuRow.height : 0))
             .padding(.horizontal, 8)
             .padding(.bottom, 4 + lift)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: barCorner.alignment)

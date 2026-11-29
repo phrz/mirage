@@ -38,7 +38,10 @@ final class MobileUnified: ObservableObject {
     private var lastDebug: UInt64 = 0
     static let debug = UserDefaults.standard.bool(forKey: "unifiedDebug")
 
-    init(session: ViewerSession) { self.session = session }
+    /// The menus of the app whose window is in the focused pane.
+    let menus: MobileMenus
+
+    init(session: ViewerSession) { self.session = session; menus = MobileMenus(session: session) }
 
     func start() {
         guard !active else { return }
@@ -55,6 +58,7 @@ final class MobileUnified: ObservableObject {
         guard active else { return }
         active = false
         timer?.invalidate(); timer = nil
+        menus.stop()
         for id in fitted.keys { session.sendWindowCommand(.init(id: id, action: .restore, temporary: true)) }
         fitted = [:]
         session.setViewInterest(.init(unified: false))
@@ -90,6 +94,8 @@ final class MobileUnified: ObservableObject {
         var p = panes.filter { listed.contains($0) }
         if p.isEmpty, let front = list.first?.id { p = [front] }
         if p != panes { panes = p; focused = min(focused, max(0, p.count - 1)) }
+        let front = panes.indices.contains(focused) ? panes[focused] : nil
+        menus.show(pid: front.flatMap { id in session.hostOrder().first { $0.id == id }?.pid })
         if Clock.elapsed(since: lastThumbs, now: Clock.nowNanos()) > 1_000_000_000 { lastThumbs = Clock.nowNanos(); updateThumbnails(&next) }
         if next != cards { cards = next }
         if Self.debug, Clock.elapsed(since: lastDebug, now: Clock.nowNanos()) > 2_000_000_000 { lastDebug = Clock.nowNanos(); NSLog("mirage-unified: windows %@ panes %@ sizes %@ hook %@ %@", "\(order)", "\(panes)", "\(paneSizes)", "\(splitHookDone)", "\(UserDefaults.standard.bool(forKey: "unifiedSplit"))") }
@@ -234,6 +240,8 @@ struct UnifiedArea: View {
             strip
                 .frame(height: Self.stripHeight)
                 .padding(.top, safeInsets.top)
+            MenuRow(menus: unified.menus, inset: max(6, safeInsets.left))
+                .frame(height: MenuRow.height)
             GeometryReader { geo in
                 panes(in: geo.size)
                     .onChange(of: paneSizes(in: geo.size), initial: true) { _, s in unified.setPaneSizes(s) }

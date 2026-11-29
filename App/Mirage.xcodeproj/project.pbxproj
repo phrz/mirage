@@ -34,6 +34,7 @@
 		E625DF2408EB215132DD7892 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2DA7AE0BDF90A099212DED70 /* Assets.xcassets */; };
 		EA3E0E78C3C0B6AFC60D4E2B /* Unified.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C92DC8DF01A4C1DA1C1D47C /* Unified.swift */; platformFilters = (macos, ); };
 		EE4E916D5DEFCF2D5DF6F883 /* DuoPoseReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2972E1B0F71CA07A19FDA536 /* DuoPoseReader.swift */; platformFilters = (ios, ); };
+		F61849A2AD5A3ED4378E6C2D /* MobileMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCB36827D921A3F21D7CC4F5 /* MobileMenus.swift */; platformFilters = (ios, ); };
 		F65B1355DAC4957AFDDB166C /* DesktopScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D94099A71D8AD29B4BD2E85 /* DesktopScreen.swift */; platformFilters = (ios, ); };
 		FA8F16A91020EE8BC1963847 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0003F84E3451502535B85F5 /* main.swift */; platformFilters = (macos, ); };
 		FAF456F4D2244C37CB79C758 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F366146B8A77C7662288C1DE /* Keychain.swift */; };
@@ -65,6 +66,7 @@
 		974AB2B25E113BD7D7C2CCA0 /* ScenePresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenePresenter.swift; sourceTree = "<group>"; };
 		9F3504B7D42EC4CE33B9CAA4 /* HostMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostMenu.swift; sourceTree = "<group>"; };
 		B06C52757592A86DAD20286B /* DesktopUIView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopUIView.swift; sourceTree = "<group>"; };
+		BCB36827D921A3F21D7CC4F5 /* MobileMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileMenus.swift; sourceTree = "<group>"; };
 		D0003F84E3451502535B85F5 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		E3DA95401BE8F7CCB112B6CE /* PermissionsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionsWindow.swift; sourceTree = "<group>"; };
 		EE5F863A87FCA6BEA0BDF195 /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
@@ -124,6 +126,7 @@
 				B06C52757592A86DAD20286B /* DesktopUIView.swift */,
 				2972E1B0F71CA07A19FDA536 /* DuoPoseReader.swift */,
 				1FC92DFBEF1A760FADB7938B /* MirageMobileApp.swift */,
+				BCB36827D921A3F21D7CC4F5 /* MobileMenus.swift */,
 				93E8937960B6FDB51878604D /* PairingScan.swift */,
 				70D1AC2C3486AD48FE02A0F8 /* SettingsSheet.swift */,
 				52F13151DBDE5AA938835FC4 /* UnifiedScreen.swift */,
@@ -315,6 +318,7 @@
 				FAF456F4D2244C37CB79C758 /* Keychain.swift in Sources */,
 				DF2808622405207E5930301C /* LocalClipboard.swift in Sources */,
 				73BF7E311CEBF5DF2C48895E /* MirageMobileApp.swift in Sources */,
+				F61849A2AD5A3ED4378E6C2D /* MobileMenus.swift in Sources */,
 				AEDB0E1D985D6BF9E29952D5 /* PairingScan.swift in Sources */,
 				4CBA4E26ABC3073E8E92241C /* PermissionsWindow.swift in Sources */,
 				20010B949F682B0C669D1CD0 /* Platform.swift in Sources */,
