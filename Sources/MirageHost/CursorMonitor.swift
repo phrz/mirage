@@ -33,7 +33,10 @@ final class CursorMonitor {
         if let cursor = NSCursor.currentSystem, cursor !== lastCursor {
             lastCursor = cursor
             let image = cursor.image
-            if let rep = image.representations.max(by: { $0.pixelsWide < $1.pixelsWide }),
+            // The 2× image (a Retina viewer's size; the largest is 10×, 280×400 px for the arrow, and was drawn at that).
+            let want = Int((image.size.width * 2).rounded())
+            let reps = image.representations
+            if let rep = reps.first(where: { $0.pixelsWide == want }) ?? reps.filter({ $0.pixelsWide >= want }).min(by: { $0.pixelsWide < $1.pixelsWide }) ?? reps.max(by: { $0.pixelsWide < $1.pixelsWide }),
                let cg = rep.cgImage(forProposedRect: nil, context: nil, hints: nil) {
                 let bitmap = NSBitmapImageRep(cgImage: cg)
                 if let png = bitmap.representation(using: .png, properties: [:]) {

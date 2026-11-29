@@ -127,26 +127,30 @@ final class NativeChromeController: NSObject, NSMenuDelegate {
         if !fresh { request(barKey) }
         installedPid = pid
         let bar = NSMenu()
-        if let appItem = localMainMenu.items.first, let appMenu = appItem.submenu?.copy() as? NSMenu {
-            // The way back and out, which the local bar has under View and Connection, while the remote app's menus
-            // take the bar's place.
-            let at = min(2, appMenu.items.count)
-            appMenu.insertItem(.separator(), at: at)
-            appMenu.insertItem(Self.sessionItem("Disconnect", #selector(AppDelegate.disconnectMenu(_:)), "d", [.command, .shift]), at: at)
-            appMenu.insertItem(Self.sessionItem("Unified Windows", #selector(AppDelegate.toggleUnified(_:)), "u", [.control, .option, .command]), at: at)
-            let it = NSMenuItem(); it.submenu = appMenu; bar.addItem(it)
-        }
-        built = built.filter { $0.key.pid == pid }
-        if let titles = cache[barKey], !failed.contains(pid) {
+        if let titles = cache[barKey], !failed.contains(pid), let first = titles.first {
+            // The remote app's own menu is the bold one, under its name, as if it were the app here; the way back and out
+            // (under View and Connection in the local bar) at its end.
+            AppMenuName.set(first.title)
             for (i, t) in titles.enumerated() {
                 let item = NSMenuItem(title: t.title, action: nil, keyEquivalent: "")
                 item.submenu = menu(for: Key(pid: pid, path: [i]), title: t.title)
                 bar.addItem(item)
             }
+        } else if let appItem = localMainMenu.items.first, let appMenu = appItem.submenu?.copy() as? NSMenu {
+            AppMenuName.restore()
+            let at = min(2, appMenu.items.count)
+            appMenu.insertItem(.separator(), at: at)
+            for i in Self.sessionItems().reversed() { appMenu.insertItem(i, at: at) }
+            let it = NSMenuItem(); it.submenu = appMenu; bar.addItem(it)
         }
+        built = built.filter { $0.key.pid == pid }
         NSApp.mainMenu = bar
         menuStrip?.orderOut(nil); menuStrip = nil
         if failed.contains(pid) { showMenuStrip(pid: pid) }
+    }
+    static func sessionItems() -> [NSMenuItem] {
+        [sessionItem("Unified Windows", #selector(AppDelegate.toggleUnified(_:)), "u", [.control, .option, .command]),
+         sessionItem("Disconnect", #selector(AppDelegate.disconnectMenu(_:)), "d", [.command, .shift])]
     }
     static func sessionItem(_ title: String, _ action: Selector, _ key: String, _ mods: NSEvent.ModifierFlags) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -157,6 +161,7 @@ final class NativeChromeController: NSObject, NSMenuDelegate {
     func uninstall() {
         guard installedPid != nil else { return }
         installedPid = nil
+        AppMenuName.restore()
         NSApp.mainMenu = localMainMenu
         menuStrip?.orderOut(nil); menuStrip = nil
     }
@@ -187,6 +192,10 @@ final class NativeChromeController: NSObject, NSMenuDelegate {
             if let mark = it.mark { mi.state = mark == "✓" || mark == "✔" ? .on : .mixed }
             if it.hasSubmenu { mi.submenu = menu(for: Key(pid: k.pid, path: k.path + [j]), title: it.title) }
             m.addItem(mi)
+        }
+        if k.path == [0] {
+            m.addItem(.separator())
+            for i in Self.sessionItems() { m.addItem(i) }
         }
     }
 
@@ -482,4 +491,29 @@ final class RemoteDock: NSPanel {
             controller?.activate(shown[b.tag])
         }
     }
+}
+
+/// The bold app menu's title is the app's name from LaunchServices, which AppKit gives no way to change; the private
+/// display-name item does, live (macOS 27.2, tried in a VM). It also names this app in the Dock's tooltip and ⌘-Tab
+/// while a remote window is key.
+@MainActor
+enum AppMenuName {
+    private typealias GetASN = @convention(c) () -> Unmanaged<CFTypeRef>?
+    private typealias SetItem = @convention(c) (Int32, CFTypeRef, CFString, CFTypeRef, UnsafeMutableRawPointer?) -> OSStatus
+    private static let fns: (GetASN, SetItem, CFString)? = {
+        guard let h = dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_NOW),
+              let g = dlsym(h, "_LSGetCurrentApplicationASN"), let s = dlsym(h, "_LSSetApplicationInformationItem"),
+              let k = dlsym(h, "_kLSDisplayNameKey") else { return nil }
+        return (unsafeBitCast(g, to: GetASN.self), unsafeBitCast(s, to: SetItem.self), k.assumingMemoryBound(to: CFString.self).pointee)
+    }()
+    private static var current: String?
+    private static let own = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+        ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? ProcessInfo.processInfo.processName
+    static func set(_ name: String) {
+        let name = name.isEmpty ? own : name
+        guard name != (current ?? own), let (g, s, k) = fns, let asn = g()?.takeUnretainedValue() else { return }
+        _ = s(-2, asn, k, name as CFString, nil)
+        current = name
+    }
+    static func restore() { if current != nil { set(own); current = nil } }
 }

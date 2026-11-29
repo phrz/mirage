@@ -112,7 +112,7 @@ final class UnifiedController: NSObject, NSWindowDelegate {
         timer?.invalidate(); timer = nil; cursorSink = nil; shotTimer?.invalidate(); shotTimer = nil
         if let o = screenObserver { NotificationCenter.default.removeObserver(o); screenObserver = nil }
         for w in windows.values { w.remoteView.detach(); w.orderOut(nil) }
-        windows = [:]; minimizedHere = []
+        windows = [:]; minimizedHere = []; fitted = []
         session.setViewInterest(.init(unified: false))
         session.log("unified: off")
     }
@@ -198,6 +198,7 @@ final class UnifiedController: NSObject, NSWindowDelegate {
         anchors = anchors.filter { Clock.elapsed(since: $0.value.since, now: now) < 30_000_000_000 || (orphanPids.contains($0.key) && Clock.elapsed(since: $0.value.since, now: now) < 600_000_000_000) }
         let layout = UnifiedLayout.plan(arranged, hasCanvas: { (self.session.layerCanvas($0)?.width ?? 0) > 0 }, display: PixelRect(x: 0, y: 0, width: display.width, height: display.height), anchoredApps: Set(anchors.keys))
         for e in layout.entries { pids[e.id] = e.pid }
+        fitOnDisplay(layout.entries, display: (display.width, display.height))
         let ids = Set(layout.entries.map(\.id))
         // Gone on the host: close, unless the person minimized it here (it waits in the local Dock).
         for (id, w) in windows where !ids.contains(id) {
@@ -252,6 +253,26 @@ final class UnifiedController: NSObject, NSWindowDelegate {
         // and popovers (the host adds those itself, so a new menu costs no extra round trip) and the strips.
         session.setViewInterest(.init(unified: true, displayRects: chrome?.stripRects() ?? [], hiddenLayers: minimizedHere.sorted()))
         onLayoutChange?()
+    }
+
+    /// A window that runs off the host's display is captured only where it is on it, so here it showed cut off (the
+    /// display made this screen's size leaves windows sized for the old one hanging past its bottom): it is moved and
+    /// resized to fit, once per window and display size (a window the person moves off afterwards stays there).
+    private var fitted = Set<UInt32>()
+    private var fittedDisplay = (0, 0)
+    private func fitOnDisplay(_ entries: [UnifiedLayout.Entry], display: (Int, Int)) {
+        if fittedDisplay != display { fittedDisplay = display; fitted = [] }
+        let top = session.hostOrder().first { UnifiedLayout.menuBarLevels.contains($0.windowLevel) && $0.frame.y <= 0 }?.frame.height ?? 0
+        for e in entries where e.role == .window && e.level == 0 && !fitted.contains(e.id) {
+            guard let w = windows[e.id], !w.isMiniaturized, !w.localInteraction else { continue }
+            fitted.insert(e.id)
+            let f = e.frame
+            let width = min(f.width, display.0), height = min(f.height, display.1 - top)
+            let x = max(0, min(f.x, display.0 - width)), y = max(top, min(f.y, display.1 - height))
+            guard width > 0, height > 0, x != f.x || y != f.y || width != f.width || height != f.height else { continue }
+            session.log("unified: window \(e.id) runs off the host's display (\(f.x),\(f.y) \(f.width)x\(f.height)): fitted to \(x),\(y) \(width)x\(height)")
+            session.resizeLayerLocally(windowID: e.id, to: PixelRect(x: x, y: y, width: width, height: height), final: true)
+        }
     }
 
     /// A raise that happened on the host (an app opened a window, ⌘-Tab there) brings that window to the front here, if
@@ -638,11 +659,27 @@ final class RemoteWindowView: NSView {
         guard pointerInside, let c = controller?.model.cursor else { return }
         let key = ObjectIdentifier(c.image)
         if cursorCache?.key != key {
-            // The host's image comes at its pixels (two per point on a Retina host): drawn at its size in points.
-            var img = c.image
-            if let cg = c.image.cgImage(forProposedRect: nil, context: nil, hints: nil) { img = NSImage(cgImage: cg, size: c.size) }
-            cursorCache = (key, NSCursor(image: img, hotSpot: c.hotspot))
+            cursorCache = (key, NSCursor(image: Self.cursorImage(c.image, points: c.size), hotSpot: c.hotspot))
         }
         cursorCache?.cursor.set()
+    }
+
+    /// The host sends its largest cursor image (280×400 px for a 28×40-pt arrow): the window server draws a cursor from
+    /// its pixels, so that one came out ten times too big, its hotspot off the tip. Redrawn at 1× and 2× of its size in
+    /// points.
+    static func cursorImage(_ src: NSImage, points size: CGSize) -> NSImage {
+        guard size.width > 0, size.height > 0, let cg = src.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return src }
+        let out = NSImage(size: size)
+        for scale in [1, 2] {
+            let w = Int((size.width * CGFloat(scale)).rounded()), h = Int((size.height * CGFloat(scale)).rounded())
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                             isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let ctx = NSGraphicsContext(bitmapImageRep: rep) else { continue }
+            ctx.imageInterpolation = .high
+            ctx.cgContext.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            rep.size = size
+            out.addRepresentation(rep)
+        }
+        return out.representations.isEmpty ? src : out
     }
 }
