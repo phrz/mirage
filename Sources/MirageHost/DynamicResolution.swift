@@ -72,11 +72,22 @@ final class DynamicResolution: @unchecked Sendable {
         guard mine else { return req }   // another viewer has the display sized to its window
         let scale = fit.scale >= 1.5 ? 2 : 1
         let w = min(fit.width, 8192 / scale), h = min(fit.height, 8192 / scale)
-        guard let id = await run({ self.make(fit, width: w, height: h, scale: scale) }) else {
+        guard let made = await run({ self.make(fit, width: w, height: h, scale: scale) }) else {
             lock.withLock { if self.owner == me, self.helper == nil { self.owner = nil } }
             return req
         }
-        let shown = await waitForCapture(id, width: w, height: h, scale: scale)
+        var id = made
+        var shown = await waitForCapture(id, width: w, height: h, scale: scale)
+        if scale > 1, shown == .pixels {
+            log("dynamic resolution: \(w)x\(h) came at 1x: making it again for its Retina mode")
+            if let again = await run({ self.remake(fit, width: w, height: h, scale: scale) }) {
+                id = again
+                shown = await waitForCapture(id, width: w, height: h, scale: scale)
+            } else {
+                lock.withLock { if self.owner == me, self.helper == nil { self.owner = nil } }
+                return req
+            }
+        }
         lock.withLock { confirmedScale = shown == .points ? (id, Double(scale)) : (shown == .pixels ? (id, 1) : nil) }
         log("dynamic resolution: one display of \(w)x\(h) points\(scale > 1 ? (shown == .points ? " (Retina)" : shown == .pixels ? " (at 1x: no Retina mode)" : " (not seen yet)") : "")")
         var r = req
@@ -122,7 +133,26 @@ final class DynamicResolution: @unchecked Sendable {
         let fresh = helper == nil || displayID == 0
         if let id = makeOnce(fit, width: w, height: h, scale: scale) { return id }
         guard fresh else { return nil }
+        // Once the failed one has gone: tried at once, the second came back "not made" in 65 ms at mac-daddy's lock screen,
+        // where the same request a second later worked (2026-11-29).
+        waitForGone()
         log("dynamic resolution: trying once more")
+        return makeOnce(fit, width: w, height: h, scale: scale)
+    }
+
+    /// Until the last helper let go of has exited (its display with it), 3 s at most, and half a second more.
+    private var lastHelper: Process?
+    private func waitForGone() {
+        let until = Date().addingTimeInterval(3)
+        while let p = lastHelper, p.isRunning, Date() < until { Thread.sleep(forTimeInterval: 0.05) }
+        lastHelper = nil
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+
+    /// The display made again from nothing (a resize at the lock screen came back at 1x, with no Retina mode).
+    private func remake(_ fit: ControlMessage.FitDisplay, width w: Int, height h: Int, scale: Int) -> CGDirectDisplayID? {
+        remove()
+        waitForGone()
         return makeOnce(fit, width: w, height: h, scale: scale)
     }
 
@@ -161,6 +191,7 @@ final class DynamicResolution: @unchecked Sendable {
         lock.withLock { releasing = false }
         guard let h = helper else { return }
         helper = nil
+        lastHelper = h.process
         h.finish()   // the helper puts the displays back and exits: macOS removes the display with it
         displayID = 0; current = nil
         log("dynamic resolution: displays back as they were")
