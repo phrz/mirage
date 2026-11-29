@@ -479,6 +479,9 @@ final class DesktopUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate, UISc
 
     func sendStreamRequest() {
         guard let session else { return }
+        // A Unified pane: MobileUnified asks for the display, sized to all the panes (a native request here put the host's
+        // own display back).
+        if focus != nil, ViewerSettings.dynamicResolution { return }
         // Dynamic Resolution (Desktop mode only: Unified shows host windows on the host's own display): the host's display
         // becomes the size of the picture's container, in points, Retina.
         if ViewerSettings.dynamicResolution, focus == nil, bounds.width > 0 {

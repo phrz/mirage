@@ -19,7 +19,8 @@ final class ScenePresenter {
     /// Test knob MIRAGE_TEST_PRESENT_DUMP=<dir>: what the window actually presented (the drawable), every 2 s, as PNG with
     /// the picture's rect in the name's sidecar line (dumps.txt). The scene recorder renders the scene off-screen at its own
     /// scale; this is the window's own pixels (phrz: display layers soft in the Mac app while the scene was sharp).
-    static let dumpDirectory: URL? = ProcessInfo.processInfo.environment["MIRAGE_TEST_PRESENT_DUMP"].map { URL(fileURLWithPath: $0) }
+    /// (On iOS also `-presentDump <dir>` as a launch argument: a simulator app launched by the test driver takes no environment.)
+    static let dumpDirectory: URL? = (ProcessInfo.processInfo.environment["MIRAGE_TEST_PRESENT_DUMP"] ?? UserDefaults.standard.string(forKey: "presentDump")).map { URL(fileURLWithPath: $0) }
     private var lastDump: UInt64 = 0, dumped = 0
     static func dump(_ tex: MTLTexture, context: MetalContext, to url: URL, dest: CGRect) {
         let w = tex.width, h = tex.height, stride = w * 4

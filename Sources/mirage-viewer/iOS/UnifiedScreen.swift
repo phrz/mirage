@@ -48,7 +48,7 @@ final class MobileUnified: ObservableObject {
         active = true
         session.log("unified (mobile): on")
         // Panes come with the host's windows, which come with a stream: ask for one now (a connect may start here).
-        session.requestStream(width: StreamScale.nativeRequest.0, height: StreamScale.nativeRequest.1)
+        if !requestFit() { session.requestStream(width: StreamScale.nativeRequest.0, height: StreamScale.nativeRequest.1) }
         refresh()
         timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         RunLoop.main.add(timer!, forMode: .common)
@@ -104,7 +104,10 @@ final class MobileUnified: ObservableObject {
             splitHookDone = true; panes = [panes[0], other]; split = 0.5
         }
         // Fit the shown windows to their panes, side by side on the host (so clicks in either land in it); put the others back.
+        // The host's display changed size (a fit took effect): every shown window is fitted again on it.
+        if let c = session.compositor, (c.width, c.height) != fittedOnDisplay { fittedOnDisplay = (c.width, c.height); fitted = [:] }
         applyFits(byID)
+        learnDockAllowance(byID)
         for id in fitted.keys where !panes.contains(id) {
             session.sendWindowCommand(.init(id: id, action: .restore, temporary: true)); fitted[id] = nil
         }
@@ -115,22 +118,54 @@ final class MobileUnified: ObservableObject {
     func setPaneSizes(_ sizes: [CGSize]) {
         guard sizes != paneSizes else { return }
         paneSizes = sizes
+        requestFit()
         refresh()
+    }
+
+    /// Dynamic Resolution: the host's display made the size of the panes' area (plus its menu bar), Retina, as Desktop mode
+    /// makes it the picture's size. On its own display (a scaled mode on mac-daddy, 1.89 px/pt) a window fitted to a pane
+    /// was resampled twice and looked blurry; here it is two pixels per point, as in Desktop mode.
+    @discardableResult
+    private func requestFit() -> Bool {
+        guard ViewerSettings.dynamicResolution, !paneSizes.isEmpty else { return false }
+        let w = Int((paneSizes.reduce(0) { $0 + $1.width } + UnifiedArea.dividerWidth * CGFloat(paneSizes.count - 1)).rounded())
+        let h = Int((paneSizes.map(\.height).max() ?? 0).rounded()) + Self.hostMenuBarPoints + dockAllowance
+        guard w >= 320, h >= 200 else { return false }
+        let scale = UIScreen.main.scale
+        session.requestStream(width: w * 2, height: h * 2, fit: .init(width: w, height: h, scale: Double(scale)))
+        return true
+    }
+    /// Room for the host's menu bar above the windows, in points.
+    static let hostMenuBarPoints = 40
+    /// Room for the host's Dock below them (points): learnt from the first window the host fitted shorter than its pane.
+    private var dockAllowance = 0
+    private var fittedAt: [UInt32: UInt64] = [:]
+    private var fittedOnDisplay = (0, 0)
+    private func learnDockAllowance(_ byID: [UInt32: ControlMessage.WindowInfo]) {
+        guard dockAllowance == 0, ViewerSettings.dynamicResolution, let id = panes.first, let want = fitted[id], let w = byID[id],
+              let t = fittedAt[id], Clock.elapsed(since: t, now: Clock.nowNanos()) > 1_500_000_000 else { return }
+        let short = want.height - w.frame.height
+        guard short > 8 else { return }
+        dockAllowance = Int((Double(short) / max(1, session.pixelsPerPoint)).rounded(.up)) + 4
+        session.log("unified (mobile): the host fitted window \(id) \(short) px short of its pane (its Dock): \(dockAllowance) pt more display")
+        fitted = [:]
+        requestFit()
     }
 
     private func applyFits(_ byID: [UInt32: ControlMessage.WindowInfo]) {
         guard paneSizes.count == panes.count else { return }
         let ppp = session.pixelsPerPoint
+        let top = session.hostOrder().first { UnifiedLayout.menuBarLevels.contains($0.windowLevel) && $0.frame.y <= 0 }?.frame.height ?? Int(Double(Self.hostMenuBarPoints) * ppp)
         var x = 0
         for (i, id) in panes.enumerated() {
             let s = paneSizes[i]
             guard s.width >= 100, s.height >= 100, let w = byID[id] else { continue }
-            let want = PixelRect(x: x, y: w.frame.y, width: Int((s.width * ppp).rounded()), height: Int((s.height * ppp).rounded()))
+            let want = PixelRect(x: x, y: top, width: Int((s.width * ppp).rounded()), height: Int((s.height * ppp).rounded()))
             x += want.width
-            if let last = fitted[id], abs(last.width - want.width) <= 2, abs(last.height - want.height) <= 2, last.x == want.x { continue }
-            fitted[id] = want
-            // In a split, side by side from the left; alone, wherever the host keeps it on its display.
-            session.sendWindowCommand(.init(id: id, action: .resize, x: panes.count > 1 ? want.x : nil, y: panes.count > 1 ? want.y : nil,
+            if let last = fitted[id], abs(last.width - want.width) <= 2, abs(last.height - want.height) <= 2, last.x == want.x, last.y == want.y { continue }
+            fitted[id] = want; fittedAt[id] = Clock.nowNanos()
+            // Side by side from the top left, under the menu bar: all of it on the host's display (a part off it is not captured).
+            session.sendWindowCommand(.init(id: id, action: .resize, x: want.x, y: want.y,
                                             width: want.width, height: want.height, temporary: true))
             session.log("unified (mobile): window \(id) fitted to pane \(i), \(Int(s.width))x\(Int(s.height)) pt")
         }
