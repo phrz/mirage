@@ -722,6 +722,18 @@ final class ViewerSession: @unchecked Sendable {
                 // marks painted the desktop colour over where windows had been, ~400 of 576 cells on mac-daddy).
                 if h.consoleLocked, wasLocked != true { videoQueue.async { self.unknownDesktop = [:] } }
                 unlock.hostStatus(locked: h.consoleLocked)
+                // Unlocked: the host kept its display as it was while locked (Dynamic Resolution); the size asked for now.
+                // Half a second on, unless the view asked for its size itself by then (Unified, back from the lock: its own).
+                if wasLocked == true, !h.consoleLocked {
+                    Task { @MainActor in
+                        let before = self.lastRequest
+                        try? await Task.sleep(for: .milliseconds(500))
+                        guard var r = self.lastRequest, r == before, r.fitDisplay != nil, let s = self.sender else { return }
+                        r.holdsPicture = self.holdsPicture
+                        self.log("stream request \(r.width)x\(r.height) again: the host is unlocked")
+                        s.send(.streamRequest(r))
+                    }
+                }
             case .caret(let c):
                 predictorLock.lock(); typeahead.host(c, now: Clock.nowNanos()); predictorLock.unlock()
                 if let d = try? Frame.encode(msg) { statsLock.lock(); sControlBytes += d.count; statsLock.unlock() }

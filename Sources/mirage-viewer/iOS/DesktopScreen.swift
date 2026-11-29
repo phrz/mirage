@@ -45,7 +45,10 @@ struct DesktopScreen: View {
     @State private var desktop = DesktopViewHandle()
 
     /// The laptop layout is Desktop mode's (Unified keeps its strip and panes, the fold kept out of them by the insets).
-    private var laptop: Bool { pose.kind == .laptop && !unifiedOn }
+    private var laptop: Bool { pose.kind == .laptop && !unified }
+    /// Unified as shown: while the host is locked its windows are paused and the lock screen is the whole display, so the
+    /// whole display shows (Desktop mode), and Unified comes back once it is unlocked.
+    private var unified: Bool { unifiedOn && model.hostStatus?.consoleLocked != true }
 
     var body: some View {
         ZStack {
@@ -55,7 +58,7 @@ struct DesktopScreen: View {
                 let foldInsets = UIEdgeInsets(top: fold.top, left: fold.left, bottom: fold.bottom, right: fold.right)
                 let safe = UIEdgeInsets(top: max(geo.safeAreaInsets.top, fold.top), left: max(geo.safeAreaInsets.leading, fold.left), bottom: max(geo.safeAreaInsets.bottom, fold.bottom), right: max(geo.safeAreaInsets.trailing, fold.right))
                 ZStack(alignment: .topLeading) {
-                    if unifiedOn {
+                    if unified {
                         UnifiedArea(session: session, model: model, unified: unifiedHolder.get(session), keyboard: $keyboard, touchMode: touchMode, accessoryRow: accessoryRow, safeInsets: safe)
                             .onDuoPoseChange { pose = $0 }
                     } else {
@@ -77,8 +80,8 @@ struct DesktopScreen: View {
                 }
                 .onChange(of: unifiedOn) { _, on in
                     UserDefaults.standard.set(on, forKey: ViewerSettings.unifiedKey(host: model.hostName))
-                    if !on { unifiedHolder.stop() }
                 }
+                .onChange(of: unified) { _, on in if !on { unifiedHolder.stop() } }
                 .onAppear { unifiedOn = !linuxHost && UserDefaults.standard.bool(forKey: ViewerSettings.unifiedKey(host: model.hostName)) }
                 .onDisappear { unifiedHolder.stop() }
                 .task {
@@ -183,7 +186,7 @@ struct DesktopScreen: View {
                     if c != barCorner { Button("Move to \(c.title)") { withAnimation { barCorner = c } } }
                 }
             }
-            .padding(.top, (landscape ? 8 : 4) + (unifiedOn ? UnifiedArea.stripHeight + MenuRow.height : 0))
+            .padding(.top, (landscape ? 8 : 4) + (unified ? UnifiedArea.stripHeight + MenuRow.height : 0))
             .padding(.horizontal, 8)
             .padding(.bottom, 4 + lift)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: barCorner.alignment)

@@ -56,6 +56,9 @@ final class DynamicResolution: @unchecked Sendable {
     /// the real main display.
     func prepare(_ req: ControlMessage.StreamRequest, owner: AnyObject) async -> ControlMessage.StreamRequest {
         let me = ObjectIdentifier(owner)
+        if Self.enabled, ScreenLock.sessionLocked(CGSessionCopyCurrentDictionary() as? [String: Any]) == true {
+            return await run { self.held(req, me: me) }
+        }
         guard Self.enabled, let fit = req.fitDisplay, fit.width >= 320, fit.height >= 200 else {
             let mine = lock.withLock { () -> Bool in let m = self.owner == me; if m { self.owner = nil }; return m }
             guard mine else { return req }
@@ -93,6 +96,30 @@ final class DynamicResolution: @unchecked Sendable {
         var r = req
         r.displayID = id
         r.width = w * scale; r.height = h * scale
+        return r
+    }
+
+    /// Locked: the displays stay as they are, whatever is asked, and the viewer asks again once the Mac is unlocked. The
+    /// lock screen is laid out for the display it came up on and is not laid out again: made or resized under it, a display
+    /// showed a corner of the lock screen at the size it had been (mac-daddy, 2026-11-29), or nothing (the VM's capture
+    /// stopped). So the stream is of the display there is: ours if it was made before the lock, else the real one.
+    private func held(_ req: ControlMessage.StreamRequest, me: ObjectIdentifier) -> ControlMessage.StreamRequest {
+        var r = req
+        r.fitDisplay = nil
+        let ours = lock.withLock { !releasing && (owner == nil || owner == me) }
+        if ours, helper != nil, displayID != 0, let c = current {
+            lock.withLock { owner = me }
+            let scale = c.scale >= 1.5 ? 2 : 1
+            r.displayID = displayID
+            r.width = min(c.width, 8192 / scale) * scale; r.height = min(c.height, 8192 / scale) * scale
+            if req.fitDisplay != c { log("dynamic resolution: the screen is locked: the display stays \(c.width)x\(c.height) until it is unlocked") }
+            return r
+        }
+        let main = lock.withLock { releasing } && realMain != 0 ? realMain : (r.displayID ?? CGMainDisplayID())
+        if let m = CGDisplayCopyDisplayMode(main), m.pixelWidth > 0 {
+            r.displayID = main; r.width = m.pixelWidth; r.height = m.pixelHeight
+        }
+        if req.fitDisplay != nil { log("dynamic resolution: the screen is locked: the display stays as it is until it is unlocked") }
         return r
     }
 
