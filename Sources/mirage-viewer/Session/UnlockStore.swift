@@ -82,12 +82,21 @@ enum UnlockStore {
         let ctx = LAContext()
         do { _ = try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) }
         catch { throw Failure.cancelled }
-        do {
-            let se = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: sealed.key, authenticationContext: ctx)
-            let key = symmetricKey(try se.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: sealed.ephemeral)), hostID: hostID)
-            var plain = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed.box), using: key)
-            return SecretBytes(taking: &plain)
-        } catch { throw Failure.opening("\(error)") }
+        do { return try unseal(sealed, hostID: hostID, context: ctx) }
+        catch let first {
+            // The approved context may not carry over to the key (seen on an iPhone: "could not open the saved password",
+            // 2026-11-29): the key's own prompt, once, with the same reason.
+            let again = LAContext()
+            again.localizedReason = reason
+            do { return try unseal(sealed, hostID: hostID, context: again) }
+            catch { throw Failure.opening("\(first); again: \(error)") }
+        }
+    }
+    private static func unseal(_ sealed: Sealed, hostID: String, context: LAContext) throws -> SecretBytes {
+        let se = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: sealed.key, authenticationContext: context)
+        let key = symmetricKey(try se.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: sealed.ephemeral)), hostID: hostID)
+        var plain = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed.box), using: key)
+        return SecretBytes(taking: &plain)
     }
 
     static func delete(hostID: String) { if let f = try? url(hostID) { try? FileManager.default.removeItem(at: f) } }

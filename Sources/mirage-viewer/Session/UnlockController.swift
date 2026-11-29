@@ -99,7 +99,17 @@ final class UnlockController: @unchecked Sendable {
                 await MainActor.run {
                     self.model.unlockBusy = false
                     if case .notSaved? = f { self.model.unlockMessage = "No password is saved for \(host): set up Unlock with \(name) in its Get Info." }
-                    else if case .cancelled? = f {} else { self.model.unlockMessage = "Unlock with \(name): \(error)." }
+                    else if case .cancelled? = f {}
+                    else if case .opening? = f {
+                        // The saved password can't be opened on this device any more (its biometry changed since, or its key
+                        // went): it is dropped, and typing it at the lock screen offers to save it again.
+                        session.log("unlock: the saved password for \(host) could not be opened: \(error); dropped")
+                        UnlockStore.delete(hostID: id)
+                        self.lock.lock(); self.savedFailed = true; self.lock.unlock()
+                        self.refresh()
+                        self.model.unlockMessage = "The password saved for \(host) can't be opened any more. Type it at the lock screen; Mirage will offer to save it again."
+                    }
+                    else { self.model.unlockMessage = "Unlock with \(name): \(error)." }
                 }
             }
         }
