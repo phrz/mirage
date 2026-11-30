@@ -11,7 +11,7 @@ struct Miraged: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "miraged",
         abstract: "Mirage host daemon: serves this Mac to paired devices over QUIC.",
-        subcommands: [Serve.self, Pair.self, Devices.self, Revoke.self, Unlock.self, Install.self, Uninstall.self, ProbeLayers.self, Update.self, VirtualDisplay.self],
+        subcommands: [Serve.self, Pair.self, Devices.self, Revoke.self, Unlock.self, Install.self, Uninstall.self, ProbeLayers.self, Update.self, VirtualDisplay.self, DisplayMode.self],
         defaultSubcommand: Serve.self)
 }
 
@@ -388,6 +388,19 @@ func shell(_ tool: String, _ args: [String]) -> String {
     let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
     try? p.run(); p.waitUntilExit()
     return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+}
+
+/// Dynamic Resolution's display mode, set from a fresh process (DisplayModeSetter).
+struct DisplayMode: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "display-mode", abstract: "Set a display's HiDPI mode (run by the host).",
+                                                    shouldDisplay: false)
+    @Argument var id: UInt32
+    @Argument var width: Int
+    @Argument var height: Int
+    func run() throws {
+        stayInvisible()
+        print(DisplayModeSetter.run(id: id, width: width, height: height))
+    }
 }
 
 /// Dynamic Resolution's display, owned by its own process for the host (DynamicResolution.swift).

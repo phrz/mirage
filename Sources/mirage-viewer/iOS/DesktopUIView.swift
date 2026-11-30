@@ -482,12 +482,14 @@ final class DesktopUIView: UIView, UIKeyInput, UIGestureRecognizerDelegate, UISc
         // A Unified pane: MobileUnified asks for the display, sized to all the panes (a native request here put the host's
         // own display back).
         if focus != nil, ViewerSettings.dynamicResolution { return }
-        // Dynamic Resolution (Desktop mode only: Unified shows host windows on the host's own display): the host's display
-        // becomes the size of the picture's container, in points, Retina.
+        // Dynamic Resolution (Desktop mode only: Unified asks for its own): the host's display becomes the picture's
+        // container, Retina, one host pixel per pixel here at most (FitScale), larger where that is too small a desktop.
         if ViewerSettings.dynamicResolution, focus == nil, bounds.width > 0 {
             let c = containerRect, scale = screenScale
-            let fit = ControlMessage.FitDisplay(width: Int(c.width), height: Int(c.height), scale: Double(scale))
-            let w = Int(c.width) * 2, h = Int(c.height) * 2
+            let k = FitScale.hostPointsPerPoint(size: (Double(c.width), Double(c.height)), screenScale: Double(scale))
+            let pw = Int((Double(c.width) * k).rounded()), ph = Int((Double(c.height) * k).rounded())
+            let fit = ControlMessage.FitDisplay(width: pw, height: ph, scale: Double(scale))
+            let w = pw * 2, h = ph * 2
             guard (w, h) != lastRequested || !lastRequestedFit else { return }
             lastRequested = (w, h); lastRequestedFit = true
             session.requestStream(width: w, height: h, fit: fit)

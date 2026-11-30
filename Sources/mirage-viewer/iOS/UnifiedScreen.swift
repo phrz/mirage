@@ -128,12 +128,18 @@ final class MobileUnified: ObservableObject {
     @discardableResult
     private func requestFit() -> Bool {
         guard ViewerSettings.dynamicResolution, !paneSizes.isEmpty else { return false }
-        let w = Int((paneSizes.reduce(0) { $0 + $1.width } + UnifiedArea.dividerWidth * CGFloat(paneSizes.count - 1)).rounded())
-        let h = Int((paneSizes.map(\.height).max() ?? 0).rounded()) + Self.hostMenuBarPoints + dockAllowance
+        let k = hostPointsPerPoint
+        let w = Int(((paneSizes.reduce(0) { $0 + $1.width } + UnifiedArea.dividerWidth * CGFloat(paneSizes.count - 1)) * k).rounded())
+        let h = Int(((paneSizes.map(\.height).max() ?? 0) * k).rounded()) + Self.hostMenuBarPoints + dockAllowance
         guard w >= 320, h >= 200 else { return false }
         let scale = UIScreen.main.scale
         session.requestStream(width: w * 2, height: h * 2, fit: .init(width: w, height: h, scale: Double(scale)))
         return true
+    }
+    /// Host points per point of a pane: one host pixel per pixel here (FitScale) on the display made for the panes; on the
+    /// host's own display, its points.
+    private var hostPointsPerPoint: CGFloat {
+        ViewerSettings.dynamicResolution ? CGFloat(FitScale.hostPointsPerPoint(size: (1, 1), screenScale: Double(UIScreen.main.scale), minimum: nil)) : 1
     }
     /// Room for the host's menu bar above the windows, in points.
     static let hostMenuBarPoints = 40
@@ -154,8 +160,8 @@ final class MobileUnified: ObservableObject {
 
     private func applyFits(_ byID: [UInt32: ControlMessage.WindowInfo]) {
         guard paneSizes.count == panes.count else { return }
-        let ppp = session.pixelsPerPoint
-        let top = session.hostOrder().first { UnifiedLayout.menuBarLevels.contains($0.windowLevel) && $0.frame.y <= 0 }?.frame.height ?? Int(Double(Self.hostMenuBarPoints) * ppp)
+        let ppp = session.pixelsPerPoint * hostPointsPerPoint
+        let top = session.hostOrder().first { UnifiedLayout.menuBarLevels.contains($0.windowLevel) && $0.frame.y <= 0 }?.frame.height ?? Int(Double(Self.hostMenuBarPoints) * session.pixelsPerPoint)
         var x = 0
         for (i, id) in panes.enumerated() {
             let s = paneSizes[i]

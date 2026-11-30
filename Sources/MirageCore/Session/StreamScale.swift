@@ -29,3 +29,23 @@ public enum StreamScale {
         return (Int(w) & ~1, Int(h) & ~1)
     }
 }
+
+/// Dynamic Resolution on a phone or tablet: how many of the host's points make one of the viewer's (phrz, 2026-11-30).
+/// macOS draws two pixels per point at most, so a host display in the viewer's points was scaled up on a 3x screen (the
+/// open Duo: soft) and was too narrow for the menu bar (its clock and status items hidden). One host pixel per viewer
+/// pixel at most: the viewer's pixels over two. And a desktop narrower or shorter than macOS needs is drawn larger still
+/// and scaled down to fit (everything smaller), up to the minimum, keeping the viewer's shape.
+public enum FitScale {
+    /// The smallest desktop that works as one, in host points (the menu bar's width, a window's height).
+    public static let minimumDesktop = (width: 1024.0, height: 640.0)
+
+    /// Host points per viewer point for a picture `size` points across at `screenScale` pixels per point; `minimum` nil
+    /// for pixel-exact alone (Unified, which shows windows rather than the desktop).
+    public static func hostPointsPerPoint(size: (width: Double, height: Double), screenScale: Double,
+                                          minimum: (width: Double, height: Double)? = minimumDesktop) -> Double {
+        var k = max(1, screenScale / 2)
+        guard let m = minimum, size.width > 0, size.height > 0 else { return k }
+        k = max(k, m.width / size.width, m.height / size.height)
+        return k
+    }
+}

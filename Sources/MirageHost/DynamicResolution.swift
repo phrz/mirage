@@ -81,6 +81,10 @@ final class DynamicResolution: @unchecked Sendable {
         }
         var id = made
         var shown = await waitForCapture(id, width: w, height: h, scale: scale)
+        if scale > 1, shown != nil, await run({ self.setMode(id, width: w, height: h) }) {
+            // The HiDPI mode through a configuration (DisplayModeSetter): the menu bar and Dock laid out for it.
+            if shown == .pixels { shown = await waitForCapture(id, width: w, height: h, scale: scale) }
+        }
         if scale > 1, shown == .pixels {
             log("dynamic resolution: \(w)x\(h) came at 1x: making it again for its Retina mode")
             if let again = await run({ self.remake(fit, width: w, height: h, scale: scale) }) {
@@ -121,6 +125,23 @@ final class DynamicResolution: @unchecked Sendable {
         }
         if req.fitDisplay != nil { log("dynamic resolution: the screen is locked: the display stays as it is until it is unlocked") }
         return r
+    }
+
+    /// `miraged display-mode`, run fresh (DisplayModeSetter): whether it set the mode.
+    private func setMode(_ id: CGDirectDisplayID, width w: Int, height h: Int) -> Bool {
+        var buf = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(getpid(), &buf, UInt32(buf.count)) > 0 else { return false }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: String(cString: buf))
+        p.arguments = ["display-mode", "\(id)", "\(w)", "\(h)"]
+        let o = Pipe(); p.standardOutput = o; p.standardError = o
+        do { try p.run() } catch { log("dynamic resolution: setting the mode: \(error)"); return false }
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { p.waitUntilExit(); done.signal() }
+        if done.wait(timeout: .now() + 12) == .timedOut { p.terminate(); log("dynamic resolution: setting the mode took over 12 s"); return false }
+        let out = String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        if out != "ok" { log("dynamic resolution: setting the \(w)x\(h) HiDPI mode: \(out)") }
+        return out == "ok"
     }
 
     /// The pixels per point of `id` when it is the virtual display and ScreenCaptureKit has shown its mode, else nil.
@@ -288,6 +309,28 @@ final class DynamicResolution: @unchecked Sendable {
             let p = process
             DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
         }
+    }
+}
+
+/// `miraged display-mode ID W H`: sets display ID to its W x H points HiDPI mode through a display configuration, as
+/// System Settings does, from a fresh process (the helper's, and the host's, CoreGraphics keep a stale view of the
+/// display's modes). A virtual display's own settings change its mode without one, and the menu bar and Dock kept the
+/// layout of the 1x mode it showed first, twice its width in points: their right half, the clock and status items, off
+/// the display (the mini, 2026-11-30). Going back to a size it had before also took the 1x mode again. Set this way,
+/// both lay out again, and the HiDPI mode is the one macOS keeps for it. Prints `ok`, or `err REASON`.
+public enum DisplayModeSetter {
+    public static func run(id: CGDirectDisplayID, width w: Int, height h: Int) -> String {
+        let opts = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
+        let all = (CGDisplayCopyAllDisplayModes(id, opts) as? [CGDisplayMode]) ?? []
+        let hidpi = { (m: CGDisplayMode) in m.width == w && m.height == h && m.pixelWidth == w * 2 && m.pixelHeight == h * 2 }
+        guard let mode = all.first(where: hidpi) ?? CGDisplayCopyDisplayMode(id).flatMap({ hidpi($0) ? $0 : nil }) else {
+            return "err no \(w)x\(h) HiDPI mode among \(all.count)"
+        }
+        var cfg: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&cfg) == .success else { return "err no configuration" }
+        guard CGConfigureDisplayWithDisplayMode(cfg, id, mode, nil) == .success else { CGCancelDisplayConfiguration(cfg); return "err the mode was refused" }
+        let r = CGCompleteDisplayConfiguration(cfg, .forSession)
+        return r == .success ? "ok" : "err \(r.rawValue)"
     }
 }
 
