@@ -235,7 +235,7 @@ func showPermissionsWindow(control: LocalControlServer, reason: PermissionWindow
 
 struct Pair: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Print a one-time 6-digit code and wait for a device to pair.")
-    @Option(help: "Seconds the code stays valid.") var timeout: Int = 120
+    @Option(help: "Seconds the code stays valid.") var timeout: Int = 300
 
     func run() async throws {
         setvbuf(stdout, nil, _IOLBF, 0)
@@ -247,8 +247,8 @@ struct Pair: AsyncParsableCommand {
 
             Pairing code:  \(code.prefix(3)) \(code.suffix(3))
 
-            On the other device:  mirage connect \(DeviceNames.current()) --pair \(code)
-            Valid for \(timeout)s, one attempt. Waiting…
+            On the other device, in Mirage: click +, enter \(DeviceNames.current()) and this code.
+            Valid for \(timeout / 60) minutes, one attempt. Waiting…
             """)
         let deadline = Date().addingTimeInterval(TimeInterval(timeout) + 65)
         while Date() < deadline {

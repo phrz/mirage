@@ -544,12 +544,14 @@ public enum HostSession {
         guard device.id == DeviceIdentity.id(forPublicKey: device.publicKey), device.publicKey.count == 32 else {
             try await fail("malformed identity")
         }
-        // Asked on the host before anything is authorized, code and link alike: the Mirage app's Allow/Deny (local control),
-        // else the terminal that ran `miraged pair`, else denied.
+        // Asked on the host before anything is authorized, code and link alike. A code from `pair` (attemptID) is answered
+        // in the terminal that printed it: the person there may have no other way in (phrz, 2026-12-08: over ssh, the Mirage
+        // app's Allow/Deny came up on a screen nobody could see, and the terminal was never asked). Otherwise the Mirage
+        // app's Allow/Deny (local control); with neither, denied.
         ctx.log("[\(remote)] \(device.name) (\(device.id.prefix(12))) wants to pair; asking on the host")
         var answer: Bool? = nil
-        if let confirm = ctx.pairing.confirm { answer = await confirm(device) }
-        if answer == nil, let attemptID { answer = await askPairTerminal(ctx.store, attemptID: attemptID, device: device) }
+        if let attemptID { answer = await askPairTerminal(ctx.store, attemptID: attemptID, device: device) }
+        else if let confirm = ctx.pairing.confirm { answer = await confirm(device) }
         let allowed = answer ?? false
         guard allowed else { try await fail("denied on the host") }
         device.pairedAt = Date()
