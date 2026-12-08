@@ -13,6 +13,7 @@
 		20010B949F682B0C669D1CD0 /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE5F863A87FCA6BEA0BDF195 /* Platform.swift */; };
 		21CD32769AAF292CC072FD99 /* ViewerToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBE9A30973D935C2D102379B /* ViewerToolbar.swift */; platformFilters = (macos, ); };
 		23C246FF102CDE54AE489F81 /* ViewerSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5179D3238555E8310DC28879 /* ViewerSession.swift */; };
+		30DD623877382EE3D94E2313 /* SystemShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBBF9234D439E85F1BDE30F9 /* SystemShortcuts.swift */; platformFilters = (macos, ); };
 		4B51E2C9DAA080EF89B09D51 /* MirageCore in Frameworks */ = {isa = PBXBuildFile; productRef = A64D72A433235EF9BA968170 /* MirageCore */; };
 		4CBA4E26ABC3073E8E92241C /* PermissionsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3DA95401BE8F7CCB112B6CE /* PermissionsWindow.swift */; platformFilters = (macos, ); };
 		50789909661ED02E33CA753A /* UnlockInfoSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4226187750F3C661267A4DE /* UnlockInfoSection.swift */; };
@@ -67,6 +68,7 @@
 		9F3504B7D42EC4CE33B9CAA4 /* HostMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostMenu.swift; sourceTree = "<group>"; };
 		B06C52757592A86DAD20286B /* DesktopUIView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopUIView.swift; sourceTree = "<group>"; };
 		BCB36827D921A3F21D7CC4F5 /* MobileMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileMenus.swift; sourceTree = "<group>"; };
+		CBBF9234D439E85F1BDE30F9 /* SystemShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemShortcuts.swift; sourceTree = "<group>"; };
 		D0003F84E3451502535B85F5 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		E3DA95401BE8F7CCB112B6CE /* PermissionsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionsWindow.swift; sourceTree = "<group>"; };
 		EE5F863A87FCA6BEA0BDF195 /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
@@ -96,6 +98,7 @@
 				D0003F84E3451502535B85F5 /* main.swift */,
 				E3DA95401BE8F7CCB112B6CE /* PermissionsWindow.swift */,
 				3C074F19EC38BC7C9F819575 /* Scenarios.swift */,
+				CBBF9234D439E85F1BDE30F9 /* SystemShortcuts.swift */,
 				0C92DC8DF01A4C1DA1C1D47C /* Unified.swift */,
 				16D8F5AA722CE036097A6237 /* VideoView.swift */,
 				FBE9A30973D935C2D102379B /* ViewerToolbar.swift */,
@@ -326,6 +329,7 @@
 				0788B6ED612357D551734F17 /* ScenePresenter.swift in Sources */,
 				57A3E0F8DD9F4E1D63E30B40 /* SessionBanners.swift in Sources */,
 				D1E2552685221D2A995DD793 /* SettingsSheet.swift in Sources */,
+				30DD623877382EE3D94E2313 /* SystemShortcuts.swift in Sources */,
 				EA3E0E78C3C0B6AFC60D4E2B /* Unified.swift in Sources */,
 				B6F4736D935FA1B30FBB1761 /* UnifiedScreen.swift in Sources */,
 				6777E4CACF1E42A721658DB7 /* UnlockController.swift in Sources */,

@@ -105,6 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The toolbar's, the View menu's and Settings' state: the stats overlay and where ⌘-shortcuts go (remembered).
     lazy var controls: ViewerControls = MainActor.assumeIsolated { ViewerControls(remember: options.scenario == nil && !options.observe) }
     private var toolbar: ViewerToolbar?
+    /// This Mac's system shortcuts, paused while the viewer window has the keyboard (Send Keyboard Shortcuts to Mac).
+    private var systemShortcuts: SystemShortcuts?
     /// Disconnect (toolbar, menu): the viewer window closes and the connect window comes back, the app stays.
     private var disconnecting = false
     /// The session's `streamStop` is on its way (window closed, or quitting): sent once; quitting waits for it.
@@ -313,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if options.window == (1280, 720) { w.setFrameAutosaveName("MirageViewer") }
         w.makeKeyAndOrderFront(nil)
         window = w
+        systemShortcuts = MainActor.assumeIsolated { SystemShortcuts(controls: controls) { [weak self] in self?.window } }
         unified = UnifiedController(session: session, model: model)
         if let menu = NSApp.mainMenu {
             let c = NativeChromeController(session: session, model: model, localMainMenu: menu)
@@ -420,9 +423,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// Full screen: the toolbar hides with the menu bar and comes back with it, as in other Mac apps.
+    /// Full screen: the toolbar hides with the menu bar and comes back with it, as in other Mac apps. This Mac's Dock stays
+    /// hidden: the pointer at the bottom edge is the remote Mac's, and shows its Dock (this Mac's own came up over the
+    /// picture instead, phrz 2026-12-08).
     func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions = []) -> NSApplication.PresentationOptions {
-        proposedOptions.union([.fullScreen, .autoHideMenuBar, .autoHideToolbar])
+        proposedOptions.subtracting(.autoHideDock).union([.fullScreen, .hideDock, .autoHideMenuBar, .autoHideToolbar])
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -432,7 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Closing the viewer ends the session (phrz, 2026-10-28): the host gets `streamStop` before the connection closes,
         // so it stops (curtain down, Lock When Finished) instead of suspending as for a dropped connection.
         endSession {}
-        MainActor.assumeIsolated { ViewerPreferences.shared.session = nil; controls.model = nil }
+        MainActor.assumeIsolated { systemShortcuts?.stop(); systemShortcuts = nil; ViewerPreferences.shared.session = nil; controls.model = nil }
         chrome?.stop(); unified?.stop()
         // Back to the device list, as Disconnect does (phrz, 2026-11-21: it used to quit). Closing that list quits Mirage,
         // or leaves the menu-bar item while this Mac is shared (applicationShouldTerminateAfterLastWindowClosed).
