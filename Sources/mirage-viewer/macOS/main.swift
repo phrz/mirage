@@ -423,11 +423,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// Full screen: the toolbar hides with the menu bar and comes back with it, as in other Mac apps. This Mac's Dock stays
-    /// hidden: the pointer at the bottom edge is the remote Mac's, and shows its Dock (this Mac's own came up over the
-    /// picture instead, phrz 2026-12-08).
+    /// Full screen: the screen's edges are the remote Mac's. This Mac's Dock stays hidden, so the pointer at the bottom edge
+    /// shows the remote Dock (this Mac's own came up over the picture, phrz 2026-12-08). The toolbar is off: it came down
+    /// with this Mac's menu bar over the top of the picture, where the remote menu bar and title bars are, and took their
+    /// presses (a T3 Code window near the top would not drag, phrz 2026-12-08). Its actions are in the View menu.
     func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions = []) -> NSApplication.PresentationOptions {
-        proposedOptions.subtracting(.autoHideDock).union([.fullScreen, .hideDock, .autoHideMenuBar, .autoHideToolbar])
+        proposedOptions.subtracting([.autoHideDock, .autoHideToolbar]).union([.fullScreen, .hideDock, .autoHideMenuBar])
+    }
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        if (notification.object as? NSWindow) === window { window.toolbar?.isVisible = false }
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if (notification.object as? NSWindow) === window { window.toolbar?.isVisible = true }
     }
 
     func windowWillClose(_ notification: Notification) {
