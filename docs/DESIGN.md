@@ -417,7 +417,7 @@ host advertise what a tile is and send only what the viewer lacks.
   - `video` — **QUIC datagrams**: HEVC frames, fragmented with per-frame sequence + fragment
     index; a lost frame is skipped and recovered by LTR/next frame, never retransmitted.
   - `feedback` — client → host: per-packet receive timestamps, decoded-frame acks, RTT.
-- **Pairing without accounts**: `miraged pair` on the host (run over SSH or ARD) prints a
+- **Pairing without accounts**: `mirage-host pair` on the host (run over SSH or ARD) prints a
   6-digit code valid for 2 minutes. Client and host run a **CPace-shaped PAKE on X25519**
   (CryptoKit exposes no raw P-256 point arithmetic, so SPAKE2+ was dropped) with the code as
   the password and the host's TLS leaf fingerprint as the channel identifier, then exchange
@@ -462,7 +462,7 @@ host advertise what a tile is and send only what the viewer lacks.
   ends confirm: the viewer shows "Pair with <host>?" with the key fingerprint before dialing (an
   opened link never connects silently), and the host asks "<device> wants to pair with this Mac.
   Allow / Deny" after the exchange verifies the device's identity and before it is authorized,
-  for a code and a link alike (with no app connected, `miraged pair` asks its terminal instead). iOS
+  for a code and a link alike (with no app connected, `mirage-host pair` asks its terminal instead). iOS
   scans the QR from the code field (VisionKit) or opens it from Camera (`miragerd` scheme on iOS
   and macOS). A failed pairing ends the viewer's attempt instead of retrying a burned code.
 - **Session authentication**: every later connection is QUIC/TLS 1.3 with a self-signed host
@@ -1104,7 +1104,7 @@ So the host needs exactly two toggles, the viewers need none. Rules:
   `…?Privacy_Accessibility`), live checkmarks as each is granted, then "Start". No ⌘⇧G, no
   hunting for a path, no restart dance: the host polls `CGPreflightScreenCaptureAccess` and
   `AXIsProcessTrusted` and begins serving the moment both flip.
-- Pairing lives in the same window: show the 6-digit code there as well as in `miraged pair`.
+- Pairing lives in the same window: show the 6-digit code there as well as in `mirage-host pair`.
 - Nothing prompts at launch after first run. If a grant is later revoked, the viewer gets a
   specific, human message (already done for Screen Recording in M1) rather than a dead stream.
 - **As built (2026-10-27, after "all the permissions requests just pop up unbridled" on big-mac).** `miraged` never

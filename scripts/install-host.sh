@@ -230,3 +230,12 @@ if [ -n "$VIEWER_ONLY" ]; then
 fi
 echo "== installing (the bundle's own miraged verifies the manifest again with its built-in keys)"
 "$APP/Contents/MacOS/miraged" "$@"
+
+# `mirage-host pair`, `devices`… on the PATH, as on Linux: a link to the installed bundle's host, so updates keep it current.
+if [ -z "$DRY" ] && [ -z "$TARGET" ]; then
+    LINK=/usr/local/bin/mirage-host; DEST=/Applications/Mirage.app/Contents/MacOS/miraged
+    if [ "$(readlink "$LINK" 2>/dev/null)" != "$DEST" ]; then
+        if mkdir -p /usr/local/bin 2>/dev/null && ln -sfn "$DEST" "$LINK" 2>/dev/null; then :
+        else echo "== linking $LINK (needs your password)"; sudo mkdir -p /usr/local/bin && sudo ln -sfn "$DEST" "$LINK" || echo "note: could not link $LINK; the host is $DEST"; fi
+    fi
+fi

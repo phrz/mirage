@@ -176,10 +176,11 @@ while typing. The keyboard never resizes the picture; it lifts it, or bounds how
 On the host (over SSH is fine):
 
 ```bash
-miraged pair
+mirage-host pair
 ```
 
-It prints a 6-digit code valid for two minutes, one attempt. On the device:
+It prints a 6-digit code valid for five minutes, one attempt, and asks in that terminal whether to allow the device.
+On a Mac, `mirage-host` is a link the installer puts in /usr/local/bin to `/Applications/Mirage.app/Contents/MacOS/miraged`. On the device:
 
 ```bash
 mirage connect HOST --pair 123456

@@ -15,7 +15,7 @@ struct Connect: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Connect to a host; with --pair, pair first.")
     @Argument(help: "Host name or address (tailnet MagicDNS name works).") var host: String
     @Option(name: .shortAndLong) var port: UInt16 = Mirage.defaultPort
-    @Option(help: "6-digit code shown by `miraged pair` on the host.") var pair: String?
+    @Option(help: "6-digit code shown by `mirage-host pair` on the host.") var pair: String?
     @Option(help: "Name this device presents to hosts (default: this device's computer name).") var name: String?
     @Option(help: "Ping interval in milliseconds.") var interval: Int = 250
     @Option(help: "Datagram ping payload size in bytes.") var datagramSize: Int = 64

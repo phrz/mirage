@@ -506,7 +506,7 @@ public enum HostSession {
     static func pair(_ req: ControlMessage.PairRequest, _ stream: MessageStream, remote: String, ctx: HostContext) async throws {
         ctx.log("[\(remote)] pair request from \(req.deviceName) (\(req.secret ?? false ? "link" : "code"), protocol \(req.protocolVersion), this host \(Mirage.protocolVersion))")
         // The password: from the open "Pair a Device…" window (code or link secret, single use: taking it rotates both), else
-        // a code `miraged pair` left (code only).
+        // a code `mirage-host pair` left (code only).
         let usesSecret = req.secret ?? false
         var password: String? = nil
         var attemptID: String? = nil
@@ -514,7 +514,7 @@ public enum HostSession {
         else if !usesSecret, let pending = try ctx.store.consumePendingPairing() { password = pending.code; attemptID = pending.attemptID }
         guard let password else {
             ctx.log("[\(remote)] pairing attempt by \(req.deviceName) (\(usesSecret ? "link" : "code")) with no pairing open")
-            try await stream.send(.reject(.init(reason: usesSecret ? "that pairing code has expired; show a fresh one on the Mac" : "no pairing in progress on host; choose Pair a Device… in its menu bar (or run `miraged pair`)")))
+            try await stream.send(.reject(.init(reason: usesSecret ? "that pairing code has expired; show a fresh one on the Mac" : "no pairing in progress on host; choose Pair a Device… in its menu bar (or run `mirage-host pair`)")))
             throw MirageError.pairingFailed("no pairing open")
         }
         func fail(_ why: String) async throws -> Never {
@@ -562,7 +562,7 @@ public enum HostSession {
         ctx.log("[\(remote)] paired \(device.name) (\(device.id.prefix(12)))")
     }
 
-    /// `miraged pair`'s Allow/Deny: the request goes to its terminal through the store; no answer in 60 s is a deny.
+    /// `mirage-host pair`'s Allow/Deny: the request goes to its terminal through the store; no answer in 60 s is a deny.
     static func askPairTerminal(_ store: Store, attemptID: String, device: DeviceRecord) async -> Bool {
         try? store.setPairingConfirmRequest(.init(attemptID: attemptID, deviceName: device.name, deviceID: device.id))
         let deadline = Date().addingTimeInterval(60)

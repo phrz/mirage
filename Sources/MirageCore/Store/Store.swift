@@ -86,7 +86,7 @@ public final class Store: @unchecked Sendable {
         return removed
     }
 
-    // MARK: Host: pending pairing code (written by `miraged pair`, consumed by the daemon)
+    // MARK: Host: pending pairing code (written by `mirage-host pair`, consumed by the daemon)
 
     public struct PendingPairing: Codable {
         public var attemptID: String
@@ -120,7 +120,7 @@ public final class Store: @unchecked Sendable {
         return r
     }
 
-    /// The Allow/Deny question for a pairing that `miraged pair` started (no menu-bar UI): the daemon writes the request
+    /// The Allow/Deny question for a pairing that `mirage-host pair` started (no menu-bar UI): the daemon writes the request
     /// once the device's identity is verified, the `pair` command asks its terminal and writes the decision.
     public struct PairingConfirmRequest: Codable {
         public var attemptID: String

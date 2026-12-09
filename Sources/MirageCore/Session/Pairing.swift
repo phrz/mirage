@@ -138,7 +138,7 @@ public final class PairingWindow: @unchecked Sendable {
 
 /// The host's pairing hooks, set by the local control server (the Mirage app drives it): the open window, and the
 /// Allow/Deny question asked before a device is authorized (code or link alike). The question answers nil when no app is
-/// there to ask: a pairing `miraged pair` started then asks that terminal (Store's confirm handshake), anything else is denied.
+/// there to ask: a pairing `mirage-host pair` started then asks that terminal (Store's confirm handshake), anything else is denied.
 public final class PairingSlot: @unchecked Sendable {
     private let lock = NSLock()
     private var _window: PairingWindow?

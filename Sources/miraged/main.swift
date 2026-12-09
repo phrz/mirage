@@ -9,9 +9,9 @@ import Network
 @main
 struct Miraged: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "miraged",
+        commandName: "mirage-host",
         abstract: "Mirage host daemon: serves this Mac to paired devices over QUIC.",
-        subcommands: [Serve.self, Pair.self, Devices.self, Revoke.self, Unlock.self, Install.self, Uninstall.self, ProbeLayers.self, Update.self, VirtualDisplay.self, DisplayMode.self],
+        subcommands: [Serve.self, Pair.self, Devices.self, Revoke.self, Version.self, Unlock.self, Install.self, Uninstall.self, ProbeLayers.self, Update.self, VirtualDisplay.self, DisplayMode.self],
         defaultSubcommand: Serve.self)
 }
 
@@ -234,40 +234,9 @@ func showPermissionsWindow(control: LocalControlServer, reason: PermissionWindow
 }
 
 struct Pair: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Print a one-time 6-digit code and wait for a device to pair.")
+    static let configuration = CommandConfiguration(abstract: "Print a one-time 6-digit code, wait for a device to pair and ask here whether to allow it.")
     @Option(help: "Seconds the code stays valid.") var timeout: Int = 300
-
-    func run() async throws {
-        setvbuf(stdout, nil, _IOLBF, 0)
-        let store = try Store()
-        let code = PairingCode.generate()
-        let pending = Store.PendingPairing(code: code, expiresAt: Date().addingTimeInterval(TimeInterval(timeout)))
-        try store.setPendingPairing(pending)
-        print("""
-
-            Pairing code:  \(code.prefix(3)) \(code.suffix(3))
-
-            On the other device, in Mirage: click +, enter \(DeviceNames.current()) and this code.
-            Valid for \(timeout / 60) minutes, one attempt. Waiting…
-            """)
-        let deadline = Date().addingTimeInterval(TimeInterval(timeout) + 65)
-        while Date() < deadline {
-            // The host asks here before it authorizes the device (no menu-bar UI is involved in this path).
-            if let q = try store.takePairingConfirmRequest(attemptID: pending.attemptID) {
-                print("\n\(q.deviceName) wants to pair with this Mac (key \(q.deviceID.prefix(16))…). Allow? [y/N] ", terminator: "")
-                let answer = readLine()?.trimmingCharacters(in: .whitespaces).lowercased()
-                try store.setPairingDecision(attemptID: pending.attemptID, allow: answer == "y" || answer == "yes")
-            }
-            if let r = try store.takePairingResult(attemptID: pending.attemptID) {
-                print(r.ok ? "✓ \(r.message)" : "✗ \(r.message)")
-                throw ExitCode(r.ok ? 0 : 1)
-            }
-            try await Task.sleep(for: .milliseconds(300))
-        }
-        store.remove("pending-pair.json")
-        print("✗ timed out, code expired")
-        throw ExitCode(1)
-    }
+    func run() async throws { throw ExitCode(try await HostCommands.pair(store: Store(), timeout: timeout)) }
 }
 
 struct ProbeLayers: AsyncParsableCommand {
@@ -289,23 +258,18 @@ struct ProbeLayers: AsyncParsableCommand {
 
 struct Devices: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "List paired devices.")
-    func run() throws {
-        let store = try Store()
-        let list = try store.authorizedDevices()
-        if list.isEmpty { print("no paired devices"); return }
-        let f = ISO8601DateFormatter()
-        for d in list { print("\(d.id.prefix(12))  \(f.string(from: d.pairedAt))  \(d.name)") }
-    }
+    func run() throws { try HostCommands.devices(store: Store()) }
 }
 
 struct Revoke: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Remove a paired device by id prefix.")
     @Argument var idPrefix: String
-    func run() throws {
-        let removed = try Store().revoke(idPrefix: idPrefix)
-        if removed.isEmpty { print("no device matches \(idPrefix)"); throw ExitCode(1) }
-        for d in removed { print("revoked \(d.name) (\(d.id.prefix(12)))") }
-    }
+    func run() throws { throw ExitCode(try HostCommands.revoke(store: Store(), idPrefix: idPrefix)) }
+}
+
+struct Version: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Print this build.")
+    func run() throws { print("mirage-host \(MirageVersion.current.display) \(MirageVersion.current.channelName) (\(MirageVersion.current.commit))") }
 }
 
 /// Unlock with biometry (DESIGN §3.13), for agents: asks phrz's connected viewers to approve unlocking this Mac. The

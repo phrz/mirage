@@ -47,7 +47,7 @@ func MirageUpdate_installBundle(_ bundle: URL, manifest: URL, sigs: URL, channel
     if share == false { return }   // a viewer-only Mac asks for no permission
     InstallOutput.say("")
     InstallOutput.say(SigningIdentity.tccSteps())
-    InstallOutput.say("Then pair a device: Pair a Device… in Mirage's menu bar, or `\(appPath.path)/Contents/MacOS/miraged pair`.")
+    InstallOutput.say("Then pair a device: Pair a Device… in Mirage's menu bar, or `mirage-host pair`.")
 }
 
 /// `miraged update --status-line` (U5, scripts/fleet.sh): this Mac in one line.
