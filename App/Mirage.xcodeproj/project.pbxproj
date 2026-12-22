@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		058C2D0539C7C7981EE47CFD /* Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2733E6F347ED1DBD6DF6D971 /* Chrome.swift */; platformFilters = (macos, ); };
 		0788B6ED612357D551734F17 /* ScenePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974AB2B25E113BD7D7C2CCA0 /* ScenePresenter.swift */; };
+		130C4C083D5D7725CC687E1A /* OverrideGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4F39092C516E4CEFCD454D0 /* OverrideGuide.swift */; platformFilters = (macos, ); };
 		1B30C0B6740C396DC668CA12 /* DesktopUIView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06C52757592A86DAD20286B /* DesktopUIView.swift */; platformFilters = (ios, ); };
 		20010B949F682B0C669D1CD0 /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE5F863A87FCA6BEA0BDF195 /* Platform.swift */; };
 		21CD32769AAF292CC072FD99 /* ViewerToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBE9A30973D935C2D102379B /* ViewerToolbar.swift */; platformFilters = (macos, ); };
@@ -74,6 +75,7 @@
 		EE5F863A87FCA6BEA0BDF195 /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
 		F366146B8A77C7662288C1DE /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		F4226187750F3C661267A4DE /* UnlockInfoSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockInfoSection.swift; sourceTree = "<group>"; };
+		F4F39092C516E4CEFCD454D0 /* OverrideGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverrideGuide.swift; sourceTree = "<group>"; };
 		FBE9A30973D935C2D102379B /* ViewerToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewerToolbar.swift; sourceTree = "<group>"; };
 		FFD0B8F1618A3D74D6E578D2 /* ViewerSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewerSettings.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -96,6 +98,7 @@
 				2733E6F347ED1DBD6DF6D971 /* Chrome.swift */,
 				9F3504B7D42EC4CE33B9CAA4 /* HostMenu.swift */,
 				D0003F84E3451502535B85F5 /* main.swift */,
+				F4F39092C516E4CEFCD454D0 /* OverrideGuide.swift */,
 				E3DA95401BE8F7CCB112B6CE /* PermissionsWindow.swift */,
 				3C074F19EC38BC7C9F819575 /* Scenarios.swift */,
 				CBBF9234D439E85F1BDE30F9 /* SystemShortcuts.swift */,
@@ -322,6 +325,7 @@
 				DF2808622405207E5930301C /* LocalClipboard.swift in Sources */,
 				73BF7E311CEBF5DF2C48895E /* MirageMobileApp.swift in Sources */,
 				F61849A2AD5A3ED4378E6C2D /* MobileMenus.swift in Sources */,
+				130C4C083D5D7725CC687E1A /* OverrideGuide.swift in Sources */,
 				AEDB0E1D985D6BF9E29952D5 /* PairingScan.swift in Sources */,
 				4CBA4E26ABC3073E8E92241C /* PermissionsWindow.swift in Sources */,
 				20010B949F682B0C669D1CD0 /* Platform.swift in Sources */,

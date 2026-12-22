@@ -37,16 +37,28 @@ final class PermissionsModel: ObservableObject {
         URL(string: "x-apple.systempreferences:com.apple.preference.security?\(id == "screenRecording" ? "Privacy_ScreenCapture" : "Privacy_Accessibility")")!
     }
 
-    /// What Allow does: the host's request the first time (macOS shows its sheet then), System Settings after that.
-    enum AllowAction: Equatable { case request, openSettings }
-    static func allowAction(for id: String, asked: Set<String>) -> AllowAction { asked.contains(id) ? .openSettings : .request }
+    /// What Allow does: the host's request the first time (macOS shows its sheet then), System Settings after that. On
+    /// macOS 27.3 and later the control grant has no sheet (PrivacyPane.overridesProtections): the request only puts Mirage
+    /// under the list's +, so Allow also opens the pane and the guide beside it, every time.
+    enum AllowAction: Equatable { case request, openSettings, guide }
+    static func allowAction(for id: String, asked: Set<String>, guided: Bool = false) -> AllowAction {
+        if id == "accessibility", guided { return .guide }
+        return asked.contains(id) ? .openSettings : .request
+    }
+    /// The control grant goes through the guide (macOS 27.3 and later).
+    var guided = PrivacyPane.overridesProtections()
 
     var request: (String) -> Void = { _ in }
     var openSettings: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var showGuide: () -> Void = {}
     func allow(_ id: String) {
-        switch Self.allowAction(for: id, asked: asked) {
+        switch Self.allowAction(for: id, asked: asked, guided: guided) {
         case .request: asked.insert(id); request(id)
         case .openSettings: openSettings(Self.settingsURL(id))   // only Settings: the host asks once
+        case .guide:
+            if asked.insert(id).inserted { request(id) }   // what puts Mirage under Recently Requested
+            openSettings(Self.settingsURL(id))
+            showGuide()
         }
     }
 
@@ -122,6 +134,7 @@ struct PermissionsView: View {
 @MainActor
 final class PermissionsWindow: NSObject, NSWindowDelegate {
     let model = PermissionsModel()
+    let guide = OverrideGuide()
     private(set) var window: NSWindow?
     /// Later (persisted by the host: HostSettings.permissionsSnoozed).
     var onLater: () -> Void = {}
@@ -146,6 +159,7 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
                                                                                     onLater: { [weak self] in self?.onLater(); self?.close() }))
             w.center()
             window = w
+            model.showGuide = { [weak self] in self?.guide.show() }
         }
     }
 
@@ -154,6 +168,7 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
     /// New state from the host: once both grants are in, it closes a moment later.
     func update(_ s: LocalControl.Status) {
         model.apply(s)
+        if s.accessibility == true || s.hostSettings?.shareThisMac == false { guide.close() }
         if model.allGranted, isVisible, closing == nil {
             let item = DispatchWorkItem { [weak self] in self?.close() }
             closing = item

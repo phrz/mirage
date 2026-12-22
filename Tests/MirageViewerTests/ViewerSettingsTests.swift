@@ -460,10 +460,36 @@ final class ViewerSettingsTests: XCTestCase {
         for _ in 0..<50 { let f = ViewerFeedCenter.freshFor(); XCTAssertTrue((1800...3600).contains(f)) }
     }
 
+    /// macOS 27.3: the control grant has no sheet, so every Allow asks the host once (Recently Requested), opens the pane
+    /// and shows the guide; Screen Recording keeps its sheet.
+    func testPermissionsGuideOn273() {
+        let m = PermissionsModel()
+        m.guided = true
+        final class Log { var sent: [String] = []; var opened: [URL] = []; var guides = 0 }
+        let log = Log()
+        m.request = { log.sent.append($0) }
+        m.openSettings = { log.opened.append($0) }
+        m.showGuide = { log.guides += 1 }
+        m.allow("accessibility")
+        XCTAssertEqual(log.sent, ["accessibility"]); XCTAssertEqual(log.opened.count, 1); XCTAssertEqual(log.guides, 1)
+        m.allow("accessibility")
+        XCTAssertEqual(log.sent, ["accessibility"], "asked once"); XCTAssertEqual(log.opened.count, 2); XCTAssertEqual(log.guides, 2)
+        m.allow("screenRecording")
+        XCTAssertEqual(log.sent, ["accessibility", "screenRecording"], "Screen Recording still has its sheet")
+        XCTAssertEqual(log.guides, 2)
+        XCTAssertEqual(PermissionsModel.allowAction(for: "accessibility", asked: [], guided: true), .guide)
+        XCTAssertEqual(PermissionsModel.allowAction(for: "screenRecording", asked: [], guided: true), .request)
+        XCTAssertEqual(OverrideGuide.step(at: 0), 0)
+        XCTAssertEqual(OverrideGuide.step(at: 4), 1)
+        XCTAssertEqual(OverrideGuide.step(at: 8), 2)
+        XCTAssertEqual(OverrideGuide.step(at: 15), 3)
+    }
+
     /// The permissions window (DESIGN §3.7a): the first Allow asks the host (macOS shows its sheet), a later one opens the
     /// exact pane; rows follow the host's status; it comes up only for a missing grant and not again once put away.
     func testPermissionsWindowModel() {
         let m = PermissionsModel()
+        m.guided = false   // before macOS 27.3 (the guided path is testPermissionsGuideOn273)
         final class Log { var sent: [String] = []; var opened: [URL] = [] }
         let log = Log()
         m.request = { log.sent.append($0) }

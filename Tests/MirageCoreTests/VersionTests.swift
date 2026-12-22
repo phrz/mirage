@@ -172,11 +172,15 @@ final class VersionTests: XCTestCase {
     }
 }
 
-/// macOS 27 renamed the Accessibility pane; the host's hints name it as that Mac's System Settings does.
+/// macOS 27 and 27.3 renamed the Accessibility pane; the host's hints name it as that Mac's System Settings does.
 final class PrivacyPaneTests: XCTestCase {
     func testPaneNamesByOS() {
-        XCTAssertEqual(PrivacyPane.accessibility(osMajor: 27), "Device Control and Data Access")
-        XCTAssertEqual(PrivacyPane.accessibility(osMajor: 26), "Accessibility")
+        XCTAssertEqual(PrivacyPane.accessibility(osMajor: 27, osMinor: 2), "Device Control and Data Access")
+        XCTAssertEqual(PrivacyPane.accessibility(osMajor: 27, osMinor: 3), "System & App Protection Override")
+        XCTAssertEqual(PrivacyPane.accessibility(osMajor: 28, osMinor: 0), "System & App Protection Override")
+        XCTAssertEqual(PrivacyPane.accessibility(osMajor: 26, osMinor: 6), "Accessibility")
+        XCTAssertFalse(PrivacyPane.overridesProtections(osMajor: 27, osMinor: 2))
+        XCTAssertTrue(PrivacyPane.overridesProtections(osMajor: 27, osMinor: 3))
         XCTAssertEqual(PrivacyPane.path(PrivacyPane.screenRecording), "System Settings → Privacy & Security → Screen & System Audio Recording")
     }
 }

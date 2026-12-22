@@ -29,18 +29,24 @@ public struct SigningIdentity: Codable, Equatable, Sendable {
     }
 
     /// The refusal, and what `--allow-identity-change` costs.
-    public static func refusal(_ change: String, osMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) -> String {
-        "\(change). The \(PrivacyPane.screenRecording) and \(PrivacyPane.accessibility(osMajor: osMajor)) grants and the host agent's registration will need a person at the Mac; to go ahead anyway: miraged update --now --allow-identity-change"
+    public static func refusal(_ change: String, osMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                               osMinor: Int = ProcessInfo.processInfo.operatingSystemVersion.minorVersion) -> String {
+        "\(change). The \(PrivacyPane.screenRecording) and \(PrivacyPane.accessibility(osMajor: osMajor, osMinor: osMinor)) grants and the host agent's registration will need a person at the Mac; to go ahead anyway: miraged update --now --allow-identity-change"
     }
 
     /// What a person must do at the Mac after an identity change, with the panes named as that Mac's System Settings
     /// names them (PrivacyPane).
-    public static func tccSteps(osMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) -> String {
-        """
+    public static func tccSteps(osMajor: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                                osMinor: Int = ProcessInfo.processInfo.operatingSystemVersion.minorVersion) -> String {
+        let pane = PrivacyPane.accessibility(osMajor: osMajor, osMinor: osMinor)
+        // macOS 27.3: the list only adds through +; the whole-Mac override is the only choice that lets input through.
+        let add = PrivacyPane.overridesProtections(osMajor: osMajor, osMinor: osMinor)
+            ? "select the old Mirage rows and remove them (−); click +, Choose App…, pick /Applications/Mirage.app,\n  then Override System Protections, OK on each item, and Allow System & App Protection Override"
+            : "select the old Mirage / miraged rows and remove them (−), add /Applications/Mirage.app/Contents/MacOS/miraged (+)\n  and switch it on"
+        return """
         On this Mac, once (the grants follow the old signature):
-          \(PrivacyPane.path(PrivacyPane.screenRecording)), and then \(PrivacyPane.path(PrivacyPane.accessibility(osMajor: osMajor))):
-          select the old Mirage / miraged rows and remove them (−), add /Applications/Mirage.app/Contents/MacOS/miraged (+)
-          and switch it on; then restart the host: launchctl kickstart -k gui/$(id -u)/com.paulherz.mirage.host
+          \(PrivacyPane.path(PrivacyPane.screenRecording)), and then \(PrivacyPane.path(pane)):
+          \(add); then restart the host: launchctl kickstart -k gui/$(id -u)/com.paulherz.mirage.host
         If the host agent does not start, open Mirage.app once (it registers the agent again).
         """
     }
