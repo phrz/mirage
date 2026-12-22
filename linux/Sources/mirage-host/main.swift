@@ -19,6 +19,20 @@ let systemStore = URL(fileURLWithPath: "/var/lib/mirage", isDirectory: true)
 nonisolated(unsafe) var terminationSource: DispatchSourceSignal?
 func hostStore() throws -> Store { geteuid() == 0 ? try Store(root: systemStore) : try Store() }
 
+/// The store `pair`, `devices` and `revoke` act on: the running host's. When the system service is installed it runs as
+/// root, so a user's command runs again through sudo (asking for the password in the terminal) instead of opening a
+/// pairing in their own store, which the service never reads.
+func commandStore() throws -> Store {
+    if geteuid() != 0, FileManager.default.fileExists(atPath: "/etc/systemd/system/mirage-host.service") {
+        let exe = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? CommandLine.arguments[0]
+        var argv: [UnsafeMutablePointer<CChar>?] = (["sudo", exe] + CommandLine.arguments.dropFirst()).map { strdup($0) } + [nil]
+        execvp("sudo", &argv)
+        FileHandle.standardError.write(Data("The Mirage host runs as root here: run this again with sudo.\n".utf8))
+        throw ExitCode(1)
+    }
+    return try hostStore()
+}
+
 func log(_ s: String) {
     let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     FileHandle.standardError.write(Data("\(f.string(from: Date())) \(s)\n".utf8))
@@ -129,18 +143,18 @@ final class HostConnectionsBox: @unchecked Sendable { var value: HostConnections
 struct Pair: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Print a one-time 6-digit code, wait for a device to pair and ask here whether to allow it.")
     @Option(help: "Seconds the code stays valid.") var timeout: Int = 300
-    func run() async throws { throw ExitCode(try await HostCommands.pair(store: hostStore(), timeout: timeout, addresses: LinuxNetwork.addresses())) }
+    func run() async throws { throw ExitCode(try await HostCommands.pair(store: commandStore(), timeout: timeout, addresses: LinuxNetwork.addresses())) }
 }
 
 struct Devices: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "List paired devices.")
-    func run() throws { try HostCommands.devices(store: hostStore()) }
+    func run() throws { try HostCommands.devices(store: commandStore()) }
 }
 
 struct Revoke: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Remove a paired device by id prefix.")
     @Argument var idPrefix: String
-    func run() throws { throw ExitCode(try HostCommands.revoke(store: hostStore(), idPrefix: idPrefix)) }
+    func run() throws { throw ExitCode(try HostCommands.revoke(store: commandStore(), idPrefix: idPrefix)) }
 }
 
 struct Check: AsyncParsableCommand {
