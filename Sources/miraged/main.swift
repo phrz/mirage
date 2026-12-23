@@ -56,6 +56,10 @@ struct Serve: AsyncParsableCommand {
         let paths = InstallPaths(app: InstallPaths.installedApp(support: store.root), support: store.root)
         let health = noLocalControl ? nil : HostHealth(paths: paths, logFile: logFile.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }, log: { log($0) })
         if let health, !health.launch() { Foundation.exit(0) }
+        if health != nil, Bundle.main.bundleURL.standardizedFileURL == paths.app,
+           let link = CommandLink.repair(target: paths.app.appendingPathComponent("Contents/MacOS/miraged")) {
+            log("linked \(link) for mirage-host pair, devices and revoke")
+        }
         if Bundle.main.object(forInfoDictionaryKey: "MirageTestExitInMain") as? String == "YES" {
             log("deliberately broken build (MirageTestExitInMain, scripts/release.sh --broken): exiting in main")
             Foundation.exit(1)
