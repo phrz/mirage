@@ -13,6 +13,23 @@ struct Miraged: AsyncParsableCommand {
         abstract: "Mirage host daemon: serves this Mac to paired devices over QUIC.",
         subcommands: [Serve.self, Pair.self, Devices.self, Revoke.self, Version.self, Unlock.self, Install.self, Uninstall.self, ProbeLayers.self, Update.self, VirtualDisplay.self, DisplayMode.self],
         defaultSubcommand: Serve.self)
+
+    /// Run as `mirage-host` through its link on the PATH (CommandLink), the process would not find Mirage.app as its bundle
+    /// (no version, no resources): it starts again from the bundle's own path first.
+    static func main() async {
+        // realpath, not resolvingSymlinksInPath (which drops /private and would start again forever).
+        if let exe = Bundle.main.executablePath, let resolved = realpath(exe, nil) {
+            let real = String(cString: resolved); free(resolved)
+            if real != exe {
+                var argv: [UnsafeMutablePointer<CChar>?] = ([real] + CommandLine.arguments.dropFirst()).map { strdup($0) } + [nil]
+                execv(real, &argv)
+            }
+        }
+        do {
+            var command = try parseAsRoot()
+            if var async = command as? AsyncParsableCommand { try await async.run() } else { try command.run() }
+        } catch { exit(withError: error) }
+    }
 }
 
 /// The host is invisible: no Dock tile, no activation, ever. miraged lives in Mirage.app/Contents/MacOS, so LaunchServices
