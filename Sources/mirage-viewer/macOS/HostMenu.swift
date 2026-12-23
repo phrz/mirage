@@ -277,7 +277,7 @@ final class HostMenu: NSObject, NSMenuDelegate {
     @objc private func updateNow() {
         manualUpdate = true
         do { try client?.send(.updateNow) } catch { AppLog.write("update now: \(error)") }
-        MainActor.assumeIsolated { LocalHostUpdate.shared.apply(event: .init(phase: .checking, message: "Checking for the update…", yours: true), updating: nil, lastUpdate: nil) }
+        MainActor.assumeIsolated { LocalHostUpdate.shared.apply(event: .init(phase: .checking, message: "Checking for the update…", yours: true), updating: nil, lastUpdate: nil, fromHost: false) }
     }
 
     /// The overlay hook on the status item: one small layer over the icon's top-right corner. The icon itself (its image)
@@ -681,9 +681,35 @@ final class LocalHostUpdate: ObservableObject {
     @Published var relaunchNeeded = false
     var relaunch: (() -> Void)?
 
+    /// When the host last said something about this app's update, and whether it has at all (Update Now's own "Checking"
+    /// step is this app's).
+    private(set) var lastHeard: Date?
+    private(set) var heardFromHost = false
+    /// How long Update Now waits for the host's first step, and then between steps (the host's own watchdog acts at 10 min).
+    static let startWithin: TimeInterval = 90
+    static let stepWithin: TimeInterval = 12 * 60
+    private var stallTimer: Timer?
+
+    init() {
+        stallTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkStall() } }
+    }
+
+    /// An update the host stopped answering about ends (phrz, 2026-12-23: "Updating Mirage…" for good on the M5): the card
+    /// says it didn't update, and its close brings Update Now back.
+    func checkStall(now: Date = Date()) {
+        guard let s = step, !s.isFinal, !stepFromStatus, let heard = lastHeard else { return }
+        guard now.timeIntervalSince(heard) > (heardFromHost ? Self.stepWithin : Self.startWithin) else { return }
+        step = .init(phase: .failed, message: heardFromHost ? "The update stopped responding." : "The update didn't start.",
+                     from: s.from, to: s.to, at: now, yours: true)
+        shownOutcome = now
+        lastHeard = nil
+    }
+
     func apply(event: ControlMessage.UpdateStatus?, updating: ControlMessage.UpdateStatus?, lastUpdate: ControlMessage.UpdateStatus?,
-               current: MirageVersion? = nil, now: Date = Date()) {
+               current: MirageVersion? = nil, now: Date = Date(), fromHost: Bool = true) {
         if let e = event {
+            lastHeard = now
+            heardFromHost = fromHost
             if !e.isFinal, step == nil || step?.isFinal == true || stepFromStatus { stepStarted = now }
             if step?.to != nil, e.to == nil, !e.isFinal { var k = e; k.to = step?.to; step = k } else { step = e.isFinal && e.phase == .done ? nil : e }
             stepFromStatus = false

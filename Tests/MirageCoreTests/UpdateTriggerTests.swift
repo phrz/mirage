@@ -98,6 +98,20 @@ final class UpdateTriggerTests: XCTestCase {
         XCTAssertEqual(seen.all, ["checking", "downloading", "verifying", "restarting", "restarting", "done"])
     }
 
+    /// A host whose update goes quiet (phrz-mbp-m5, 2026-12-23) does not hold the viewer's row on "Updating…" for good.
+    func testAHostThatGoesQuietStillEnds() async throws {
+        let r = try await rig(permission: anyDevice, handler: { _, _, reply in
+            reply(.init(phase: .downloading, message: "downloading", yours: true))
+            try? await Task.sleep(for: .seconds(30))   // then nothing
+        })
+        defer { r.host.stop(); try? FileManager.default.removeItem(at: r.tmp) }
+        let t0 = Date()
+        let end = await HostUpdateTrigger.run(connect: connect(r), command: .update(targetBuild: 999), hostName: "test-host",
+                                              timing: .init(reconnectFor: 1, pollEvery: 0.2, quietFor: 1)) { _ in }
+        XCTAssertTrue(end.isFinal || end.phase == .unknown, "\(end)")
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 10)
+    }
+
     func testAFailureFromTheUpdaterReachesTheViewer() async throws {
         let r = try await rig(permission: anyDevice, handler: { _, _, reply in
             reply(.init(phase: .failed, message: "verification failed: Gatekeeper rejects Mirage.app", yours: true))

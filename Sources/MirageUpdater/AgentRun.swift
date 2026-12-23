@@ -86,11 +86,22 @@ public struct AgentUpdater: Sendable {
                        replyTo: @escaping @Sendable (ControlMessage.UpdateStatus) -> Void) async -> AutomaticUpdate.Ending {
         let running = Installer.version(of: paths.app) ?? .current
         let r = UpdateReporter(from: running, listeners: listeners, inProgress: inProgress, requester: requester, replyTo: replyTo)
+        let log = self.log
+        // An update that stops moving ends (phrz, 2026-12-23: the M5's stayed "Updating" with nothing in the log).
+        let watchdog = UpdateWatchdog(limit: UpdateWatchdog.limit) { phase in
+            log("update asked by \(requester.name): no progress for \(Int(UpdateWatchdog.limit / 60)) min while \(phase.rawValue); restarting the host agent")
+            r.reply(.init(phase: .failed, message: "the update stopped responding", yours: true))
+            UpdateWatchdog.restartAgent()
+        }
+        defer { watchdog.finish() }
         let updater = Updater(paths: paths, feed: feed, verifier: verifier, running: running,
-                              report: { phase, message in r.reply(.init(phase: phase, message: message, yours: true)) })
+                              report: { phase, message in
+                                  log("update asked by \(requester.name): \(message)")
+                                  watchdog.progress(phase)
+                                  r.reply(.init(phase: phase, message: message, yours: true))
+                              })
         updater.learnedTarget = { r.learned($0) }
         let installer = Installer(paths: paths)
-        let log = self.log
         func fail(_ message: String, transient: Bool) {
             log("update asked by \(requester.name) failed\(transient ? " (transient)" : ""): \(message)")
             let asked = r.target ?? MirageVersion(version: "", build: target ?? 0, commit: "", channel: nil)   // as far as known
@@ -102,7 +113,7 @@ public struct AgentUpdater: Sendable {
             // A remote trigger never crosses a signing-identity change: that needs a person at the Mac.
             switch try await updater.install(targetBuild: target, exactTarget: exact, allowIdentityChange: false, gate: gate) {
             case .nothing(let d):
-                if d.endsCleanly { r.reply(.init(phase: .done, message: d.message, yours: true)); return .nothingToDo }
+                if d.endsCleanly { log("update asked by \(requester.name): \(d.message)"); r.reply(.init(phase: .done, message: d.message, yours: true)); return .nothingToDo }
                 fail(d.message, transient: false); return .failed(transient: false)
             case .swapped(let p, _):
                 // The moment may have ended during the download: once more before the restart. Not quiet: the swap is
@@ -182,5 +193,40 @@ public struct AgentUpdater: Sendable {
                                         from: h.from, to: h.to, yours: false), except: requester.connectionID)
         reply(.init(phase: .restarting, message: "Updating \(hostName)…", from: h.from, to: h.to, yours: true))
         await handOff(h)
+    }
+}
+
+/// Watches one update attempt: while it checks, downloads or verifies, each step must come within `limit` of the last.
+/// Past it `onStall` runs once (the agent reports the failure and restarts: launchd's KeepAlive brings it back, and the
+/// update lock goes with the old process). Later steps (the swap, the restart) are short and guarded by the trial.
+/// Its timer runs on a GCD queue, not the Swift concurrency pool, so a stuck pool cannot stop it.
+public final class UpdateWatchdog: @unchecked Sendable {
+    public static let limit: TimeInterval = 10 * 60
+    private let lock = NSLock()
+    private var last = Date()
+    private var phase: UpdatePhase = .checking
+    private var finished = false
+    private let timer = DispatchSource.makeTimerSource(queue: .global())
+
+    public init(limit: TimeInterval, every: TimeInterval = 30, onStall: @escaping @Sendable (UpdatePhase) -> Void) {
+        timer.schedule(deadline: .now() + every, repeating: every)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            let stalled: UpdatePhase? = self.lock.withLock {
+                guard !self.finished, [.checking, .downloading, .verifying].contains(self.phase), Date().timeIntervalSince(self.last) > limit else { return nil }
+                self.finished = true
+                return self.phase
+            }
+            if let p = stalled { self.timer.cancel(); onStall(p) }
+        }
+        timer.resume()
+    }
+
+    public func progress(_ p: UpdatePhase) { lock.withLock { last = Date(); phase = p } }
+    public func finish() { let first = lock.withLock { () -> Bool in defer { finished = true }; return !finished }; if first { timer.cancel() } }
+
+    /// The agent exits after the failure has gone out; launchd starts it again (KeepAlive).
+    public static func restartAgent() {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { exit(75) }
     }
 }

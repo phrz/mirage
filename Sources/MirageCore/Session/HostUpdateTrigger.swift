@@ -14,7 +14,12 @@ public enum HostUpdateTrigger {
         /// ran out while its trial waited for a capture with the display asleep).
         public var reconnectFor: TimeInterval = 6.5 * 60
         public var pollEvery: TimeInterval = 3
-        public init(reconnectFor: TimeInterval = 6.5 * 60, pollEvery: TimeInterval = 3) { self.reconnectFor = reconnectFor; self.pollEvery = pollEvery }
+        /// How long the host may go quiet before it says it restarts (its own watchdog ends a stalled update at 10 min):
+        /// then the wait goes on as after a lost connection, which has an end.
+        public var quietFor: TimeInterval = 11 * 60
+        public init(reconnectFor: TimeInterval = 6.5 * 60, pollEvery: TimeInterval = 3, quietFor: TimeInterval = 11 * 60) {
+            self.reconnectFor = reconnectFor; self.pollEvery = pollEvery; self.quietFor = quietFor
+        }
     }
 
     /// Runs the trigger to its end and returns the final status (done, failed or rolledBack); `onStatus` hears every step.
@@ -41,7 +46,7 @@ public enum HostUpdateTrigger {
             var restarting = false
             while !restarting {
                 let m: ControlMessage
-                do { m = try await s.stream.receive() } catch {
+                do { m = try await receive(s.stream, within: timing.quietFor, close: close) } catch {
                     // Lost before the host said it restarts: not known to be a restart. The host records how an update
                     // ended (Welcome.updateResult), so reconnecting learns the outcome.
                     onStatus(.init(phase: .unknown, message: "lost the connection to \(hostName); waiting for it to report how the update went", from: from, yours: true))
@@ -56,6 +61,26 @@ public enum HostUpdateTrigger {
             return final(.init(phase: .failed, message: "could not reach \(hostName): \(error)", yours: true))
         }
         return await awaitRestart(connect: connect, command: command, from: from, hostName: hostName, timing: timing, lost: false, onStatus: onStatus)
+    }
+
+    /// The next message, or an error once `within` passes with none. The receive is raced, not awaited: closing the
+    /// connection does not end a receive under way at once (it took the QUIC idle timeout), so the wait stops on time and
+    /// the connection is closed behind it.
+    static func receive(_ stream: MessageStream, within: TimeInterval, close: @escaping @Sendable () -> Void) async throws -> ControlMessage {
+        final class Once: @unchecked Sendable { let lock = NSLock(); var done = false
+            func take() -> Bool { lock.withLock { defer { done = true }; return !done } } }
+        let once = Once()
+        return try await withCheckedThrowingContinuation { k in
+            let t = Task {
+                do { let m = try await stream.receive(); if once.take() { k.resume(returning: m) } }
+                catch { if once.take() { k.resume(throwing: error) } }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + within) {
+                guard once.take() else { return }
+                t.cancel(); close()
+                k.resume(throwing: MirageError.transport("no word from the host in \(Int(within)) s"))
+            }
+        }
     }
 
     /// After the restart (or a lost connection): connect until the host's Welcome says the new build committed (done), it
