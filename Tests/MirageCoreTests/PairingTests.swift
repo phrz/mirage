@@ -113,6 +113,46 @@ final class PairingFlowTests: XCTestCase {
         XCTAssertEqual(try r.viewerStore.knownHosts()["test-host"]?.hostID, r.hostID.id)
     }
 
+    /// Pair over SSH: `pair --ssh` hands the viewer a password and the host key; the host allows that device without asking.
+    private func sshPair(_ r: Rig, allowing allowedID: String, viewer: DeviceIdentity) async throws -> (Result<DeviceRecord, Error>, [String]) {
+        final class Lines: @unchecked Sendable { let lock = NSLock(); var all: [String] = []
+            func add(_ l: String) { lock.withLock { all.append(l) } } }
+        let lines = Lines()
+        let command = Task { try await HostCommands.sshPair(store: r.hostStore, deviceID: allowedID, hostName: "test-host", port: r.port, timeout: 20, emit: lines.add) }
+        var offer: SSHPairOffer?
+        try await Loopback.eventually("offer") { offer = lines.lock.withLock { lines.all.first }.flatMap { SSHPairLine.decode(SSHPairOffer.self, $0) }; return offer != nil }
+        XCTAssertEqual(offer?.keyHash, PairingLink.keyHash(forPublicKey: r.hostID.publicKey))
+        let result: Result<DeviceRecord, Error>
+        do { result = .success(try await pair(r, viewer: viewer) { try await $0.pair(password: offer!.password, secret: false, pinnedKeyHash: offer!.keyHash) }) }
+        catch { result = .failure(error) }
+        _ = try await command.value
+        return (result, lines.lock.withLock { lines.all })
+    }
+
+    func testSSHPairingAllowsTheNamedDeviceWithoutAsking() async throws {
+        let r = try await rig(); defer { r.host.stop(); try? FileManager.default.removeItem(at: r.tmp) }
+        let viewer = DeviceIdentity(name: "test-laptop")
+        let (result, lines) = try await sshPair(r, allowing: viewer.id, viewer: viewer)
+        XCTAssertEqual(try result.get().id, r.hostID.id)
+        XCTAssertEqual(try r.hostStore.authorizedDevices().map(\.id), [viewer.id])
+        XCTAssertEqual(lines.last.flatMap { SSHPairLine.decode(SSHPairResult.self, $0) }?.ok, true)
+    }
+
+    func testSSHPairingRefusesAnyOtherDevice() async throws {
+        let r = try await rig(); defer { r.host.stop(); try? FileManager.default.removeItem(at: r.tmp) }
+        let (result, lines) = try await sshPair(r, allowing: DeviceIdentity(name: "expected").id, viewer: DeviceIdentity(name: "someone-else"))
+        XCTAssertThrowsError(try result.get())
+        XCTAssertEqual(try r.hostStore.authorizedDevices(), [])
+        XCTAssertEqual(lines.last.flatMap { SSHPairLine.decode(SSHPairResult.self, $0) }?.ok, false)
+    }
+
+    func testSSHPairLinesSurviveAShellsOwnOutput() {
+        let o = SSHPairOffer(password: "p", hostName: "h", port: 1, key: Base64URL.encode(Data(repeating: 7, count: 32)), addresses: ["10.0.0.1"])
+        XCTAssertEqual(SSHPairLine.decode(SSHPairOffer.self, "Welcome!\u{1b}[0m " + SSHPairLine.encode(o)), o)
+        XCTAssertNil(SSHPairLine.decode(SSHPairResult.self, SSHPairLine.encode(o)))
+        XCTAssertNil(SSHPairLine.decode(SSHPairOffer.self, "motd line"))
+    }
+
     /// The device list's "Waiting for <host> to accept…" (phrz, 2026-10-26): the viewer learns the host's name and that it is
     /// asking before the host's user answers; nothing is recorded until the Allow.
     func testTheViewerKnowsTheHostIsAskingBeforeItAnswers() async throws {

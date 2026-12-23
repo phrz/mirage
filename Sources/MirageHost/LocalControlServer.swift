@@ -195,6 +195,8 @@ public final class LocalControlServer: @unchecked Sendable {
             let removed = (try? ctx.store.revoke(idPrefix: id)) ?? []
             for d in removed { log("revoked \(d.name) (\(d.id.prefix(12))) from the Mirage app") }
             sendStatus(to: c)
+        case .sshPair:
+            break   // Linux only: on a Mac, `pair --ssh` runs as the host's own user
         }
     }
 

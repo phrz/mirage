@@ -740,6 +740,9 @@ struct ConnectView: View {
                 adding = false
                 // A new Mac pairs and stays in the list until it allows this one (phrz, 2026-10-26); a paired one connects.
                 if let code { pairing.pair(address: address, code: code) } else { onConnect(address, nil) }
+            } onSSH: { destination in
+                adding = false
+                pairing.pair(ssh: destination)
             }
         }
     }
@@ -830,24 +833,43 @@ struct AddHostSheet: View {
     let paired: [PairedHost]
     let onCancel: () -> Void
     let onConnect: (String, String?) -> Void
+    /// Pair over SSH (an SSH destination): nothing is typed on the host.
+    var onSSH: (String) -> Void = { _ in }
     @State private var form = AddHostForm()
+    @State private var viaSSH = false
+    @State private var sshHost = ""
+    @State private var sshHosts: [String] = []
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                TextField("Name or Address", text: $form.address, prompt: Text("mac-studio.local"))
-                    .onSubmit(connect)
-                if form.needsCode(paired) {
-                    TextField("Pairing Code", text: $form.code, prompt: Text("6 digits"))
+                Picker("Pair Using", selection: $viaSSH) {
+                    Text("Code").tag(false)
+                    Text("SSH").tag(true)
+                }
+                .pickerStyle(.segmented)
+                if viaSSH {
+                    TextField("SSH Host", text: $sshHost, prompt: Text(sshHosts.first ?? "user@host"))
+                        .textInputSuggestions {
+                            ForEach(sshHosts.filter { sshHost.isEmpty || $0.localizedCaseInsensitiveContains(sshHost) }, id: \.self) { Text($0).textInputCompletion($0) }
+                        }
                         .onSubmit(connect)
+                } else {
+                    TextField("Name or Address", text: $form.address, prompt: Text("mac-studio.local"))
+                        .onSubmit(connect)
+                    if form.needsCode(paired) {
+                        TextField("Pairing Code", text: $form.code, prompt: Text("6 digits"))
+                            .onSubmit(connect)
+                    }
                 }
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
+            .onAppear { sshHosts = SSHPairing.configHosts() }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel, action: onCancel).keyboardShortcut(.cancelAction)
-                Button(form.needsCode(paired) ? "Pair" : "Connect", action: connect).keyboardShortcut(.defaultAction).disabled(form.request(paired) == nil)
+                Button(viaSSH || form.needsCode(paired) ? "Pair" : "Connect", action: connect).keyboardShortcut(.defaultAction).disabled(!canSubmit)
             }
             .padding(.horizontal, 20).padding(.bottom, 16)
         }
@@ -855,7 +877,11 @@ struct AddHostSheet: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var sshTarget: String { sshHost.trimmingCharacters(in: .whitespaces) }
+    private var canSubmit: Bool { viaSSH ? !sshTarget.isEmpty && !sshTarget.hasPrefix("-") : form.request(paired) != nil }
+
     private func connect() {
+        if viaSSH { if canSubmit { onSSH(sshTarget) }; return }
         guard let r = form.request(paired) else { return }
         onConnect(r.address, r.code)
     }

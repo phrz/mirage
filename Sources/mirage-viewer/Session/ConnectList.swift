@@ -661,7 +661,9 @@ enum HostPairing {
     static let answerWithin: TimeInterval = 150
 
     /// Pairing on a connection of its own (never a viewer's), closed when it ends; recorded under `alias`.
-    static func run(host: String, port: UInt16, alias: String, code: String?, link: PairingLink?, within: TimeInterval = answerWithin) -> Run {
+    /// `password`: one handed over another channel (Pair over SSH) with the host key it pins, used as is.
+    static func run(host: String, port: UInt16, alias: String, code: String?, link: PairingLink?,
+                    password: (String, Data)? = nil, within: TimeInterval = answerWithin) -> Run {
         return { awaiting in
             let store = try Store()
             let identity = try ViewerCredentials.clientIdentity(store: store)
@@ -676,6 +678,7 @@ enum HostPairing {
             return try await withThrowingTaskGroup(of: DeviceRecord?.self) { g in
                 g.addTask {
                     if let link { return try await session.pair(link: link, onAwaitingHost: awaiting) }
+                    if let (p, key) = password { return try await session.pair(password: p, secret: false, pinnedKeyHash: key, onAwaitingHost: awaiting) }
                     guard let c = PairingCode.normalize(code ?? "") else { throw MirageError.pairingFailed("the code needs 6 digits") }
                     return try await session.pair(code: c, onAwaitingHost: awaiting)
                 }
@@ -739,6 +742,14 @@ final class HostPairingCenter: ObservableObject {
     func pair(link: PairingLink) {
         pair(alias: link.address, hostName: link.hostName, run: HostPairing.run(host: link.address, port: link.port, alias: link.address, code: nil, link: link))
     }
+
+    #if os(macOS)
+    /// Add a Mac › SSH: an SSH destination from the person's config (or user@host).
+    func pair(ssh destination: String) {
+        let alias = SSHPairing.resolvedHost(destination)
+        pair(alias: alias, hostName: destination, run: SSHPairing.run(destination: destination, alias: alias))
+    }
+    #endif
 
     /// Starts one; the returned task ends with it (tests wait for it).
     @discardableResult

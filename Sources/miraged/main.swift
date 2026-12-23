@@ -257,7 +257,17 @@ func showPermissionsWindow(control: LocalControlServer, reason: PermissionWindow
 struct Pair: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Print a one-time 6-digit code, wait for a device to pair and ask here whether to allow it.")
     @Option(help: "Seconds the code stays valid.") var timeout: Int = 300
-    func run() async throws { throw ExitCode(try await HostCommands.pair(store: Store(), timeout: timeout)) }
+    @Flag(help: .hidden) var ssh = false
+    @Option(help: .hidden) var device: String?
+    func run() async throws {
+        // A viewer's "Pair over SSH": no code, nothing asked; only that device is allowed.
+        if ssh, let device {
+            setvbuf(stdout, nil, _IOLBF, 0)
+            throw ExitCode(try await HostCommands.sshPair(store: Store(), deviceID: device, hostName: DeviceNames.current(),
+                                                          timeout: min(timeout, 120), emit: { print($0) }))
+        }
+        throw ExitCode(try await HostCommands.pair(store: Store(), timeout: timeout))
+    }
 }
 
 struct ProbeLayers: AsyncParsableCommand {

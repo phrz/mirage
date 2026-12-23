@@ -143,7 +143,42 @@ final class HostConnectionsBox: @unchecked Sendable { var value: HostConnections
 struct Pair: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Print a one-time 6-digit code, wait for a device to pair and ask here whether to allow it.")
     @Option(help: "Seconds the code stays valid.") var timeout: Int = 300
-    func run() async throws { throw ExitCode(try await HostCommands.pair(store: commandStore(), timeout: timeout, addresses: LinuxNetwork.addresses())) }
+    @Flag(help: .hidden) var ssh = false
+    @Option(help: .hidden) var device: String?
+    func run() async throws {
+        if ssh, let device { throw ExitCode(try await sshPair(device: device)) }
+        throw ExitCode(try await HostCommands.pair(store: commandStore(), timeout: timeout, addresses: LinuxNetwork.addresses()))
+    }
+
+    /// A viewer's "Pair over SSH": no code, nothing asked; only that device is allowed. With the system service running as
+    /// root, an administrator's command asks it over its control socket (no sudo, which would need a password over SSH).
+    func sshPair(device: String) async throws -> Int32 {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        if geteuid() != 0, FileManager.default.fileExists(atPath: LinuxControlServer.path) {
+            final class Done: @unchecked Sendable { var k: CheckedContinuation<Int32, Never>?; let lock = NSLock()
+                func finish(_ code: Int32) { lock.lock(); let k = self.k; self.k = nil; lock.unlock(); k?.resume(returning: code) } }
+            let done = Done()
+            let client = LocalControlClient(path: LinuxControlServer.path)
+            return await withCheckedContinuation { k in
+                done.k = k
+                client.onEvent = { e in
+                    guard case .sshPair(let line) = e else { return }
+                    print(line)
+                    if let r = SSHPairLine.decode(SSHPairResult.self, line) { done.finish(r.ok ? 0 : 1) }
+                }
+                client.onClose = {
+                    print(SSHPairLine.encode(SSHPairResult(ok: false, message: "only an administrator of this computer can pair it")))
+                    done.finish(1)
+                }
+                // An older service ignores the request: give up after the pairing's own time.
+                Task { try? await Task.sleep(for: .seconds(200)); print(SSHPairLine.encode(SSHPairResult(ok: false, message: "timed out"))); done.finish(1) }
+                do { try client.connect(client: "pair --ssh"); try client.send(.sshPair(deviceID: device)) }
+                catch { print(SSHPairLine.encode(SSHPairResult(ok: false, message: "Mirage isn't running here"))); done.finish(1) }
+            }
+        }
+        let name = (try? String(contentsOfFile: "/etc/hostname", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? DeviceNames.current()
+        return try await HostCommands.sshPair(store: hostStore(), deviceID: device, hostName: name, addresses: LinuxNetwork.addresses(), emit: { print($0) })
+    }
 }
 
 struct Devices: ParsableCommand {

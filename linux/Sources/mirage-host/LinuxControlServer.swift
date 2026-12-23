@@ -143,6 +143,14 @@ final class LinuxControlServer: @unchecked Sendable {
             let removed = (try? ctx.store.revoke(idPrefix: id)) ?? []
             for d in removed { log("revoked \(d.name) (\(d.id.prefix(12))) from \(c.user)'s icon") }
             broadcastStatus()
+        case .sshPair(let deviceID):
+            // `mirage-host pair --ssh` from an administrator signed in over SSH: the pairing runs here, in the service's store.
+            log("pairing over SSH for \(c.user)")
+            let store = ctx.store, name = ctx.identity.name, port = self.port, queue = self.queue
+            Task {
+                _ = try? await HostCommands.sshPair(store: store, deviceID: deviceID, hostName: name, port: port, addresses: LinuxNetwork.addresses(),
+                                                    emit: { [weak self] line in queue.async { if self?.clients[c.fd] === c { self?.send(.sshPair(line: line), to: c) } } })
+            }
         case .requestUnlock, .agentSessionExtend, .agentSessionDone, .requestPermission:
             // Mac-only (Unlock with biometry, agent sessions, TCC grants).
             if case .requestUnlock = r { send(.unlockOutcome(.refused), to: c) }

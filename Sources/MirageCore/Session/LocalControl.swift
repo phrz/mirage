@@ -44,6 +44,9 @@ public enum LocalControl {
         /// The person pressed Allow in the permissions window (DESIGN §3.7a): the host raises the system's request for
         /// itself ("screenRecording" or "accessibility"), the only way it ever does. An older host ignores it.
         case requestPermission(String)
+        /// `mirage-host pair --ssh` run by an administrator while the Linux service runs as root: the service pairs that
+        /// device itself and answers with `sshPair` lines. The Mac's host (same user as SSH) never gets it.
+        case sshPair(deviceID: String)
     }
 
     /// The host's events.
@@ -66,6 +69,8 @@ public enum LocalControl {
         /// ignores it.
         /// `reason`: why now, for the window's line (a device's name), when someone caused it.
         case showPermissions(reason: String?)
+        /// One line of `pair --ssh` output (SSHPairLine), for the command to print.
+        case sshPair(line: String)
     }
 
     public struct Pairing: Codable, Equatable {
